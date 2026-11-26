@@ -1,0 +1,206 @@
+.queue-console-page {
+    min-height: 100dvh;
+    background: var(--color-neutral);
+    color: #303030;
+}
+
+.queue-console-main {
+    display: flex;
+    justify-content: center;
+    padding: 36px 24px 60px;
+}
+
+.queue-console-content {
+    width: 100%;
+    max-width: 760px;
+}
+
+.queue-console-content h1 {
+    margin: 0;
+    font-size: 32px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.queue-console-name {
+    margin: 10px 0 28px;
+    color: #666666;
+    font-size: 15px;
+    text-align: center;
+}
+
+.queue-console-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    border: 1px solid #bdbdbd;
+    background: #ffffff;
+}
+
+.queue-console-stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 110px;
+    padding: 18px;
+    text-align: center;
+}
+
+.queue-console-stat:nth-child(1),
+.queue-console-stat:nth-child(2) {
+    border-bottom: 1px solid #bdbdbd;
+}
+
+.queue-console-stat:nth-child(odd) {
+    border-right: 1px solid #bdbdbd;
+}
+
+.queue-console-stat span {
+    margin-bottom: 8px;
+    font-size: 14px;
+}
+
+.queue-console-stat strong {
+    font-size: 28px;
+    font-weight: 700;
+}
+
+.queue-console-current {
+    margin-top: 32px;
+    padding: 20px;
+    border: 1px solid #bdbdbd;
+    background: #ffffff;
+}
+
+.queue-console-current > strong {
+    font-size: 16px;
+}
+
+.queue-console-current p {
+    margin: 10px 0 18px;
+    color: #666666;
+    font-size: 14px;
+}
+
+.queue-console-current button {
+    width: 100%;
+    padding: 11px 16px;
+    border: 1px solid #909090;
+    border-radius: 4px;
+    background: #ffffff;
+    color: #303030;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.queue-console-current button:hover {
+    background: #f3f3f3;
+}
+
+.queue-console-current button:focus-visible {
+    outline: 3px solid var(--color-watermelon);
+    outline-offset: 3px;
+}
+
+@media (max-width: 600px) {
+    .queue-console-main {
+        padding: 30px 18px 50px;
+    }
+
+    .queue-console-content h1 {
+        font-size: 28px;
+    }
+
+    .queue-console-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .queue-console-stat {
+        border-right: none !important;
+        border-bottom: 1px solid #bdbdbd;
+    }
+
+    .queue-console-stat:last-child {
+        border-bottom: none;
+    }
+}
+
+/* ===== Ticket Actions Dialog ===== */
+
+.queue-actions-dialog {
+    width: 420px;
+    max-width: calc(100% - 32px);
+    padding: 24px;
+    border: 1px solid #bdbdbd;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #292929;
+    box-sizing: border-box;
+}
+
+.queue-actions-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.queue-actions-dialog h2 {
+    margin: 0 0 20px;
+    text-align: center;
+}
+
+.queue-actions-ticket {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 20px;
+    background: #f5f5f5;
+    border-radius: 6px;
+    margin-bottom: 20px;
+}
+
+.queue-actions-ticket strong {
+    font-size: 36px;
+}
+
+.queue-actions-ticket p {
+    margin: 0;
+    color: #666666;
+}
+
+.queue-actions-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.queue-actions-dialog button {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #bdbdbd;
+    border-radius: 5px;
+    background: white;
+    font: inherit;
+    cursor: pointer;
+}
+
+.queue-actions-buttons > button:first-child {
+    background: #c7e9ef;
+}
+
+.queue-actions-secondary {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.queue-actions-dialog button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.queue-actions-close {
+    margin-top: 20px;
+}
+
+/* ===== End Ticket Actions Dialog ===== */

@@ -90,11 +90,6 @@ class adminHandler:
     Return None when the account is absent or the password does not match.
     The added role identifies the account for the login/session response.
     """
-    if account is None:
-      raise HTTPException(status_code=401, detail="Not logged in.")
-
-    if account.get("role") != "admin":
-      raise HTTPException(status_code=403, detail="Admin access required.")
     
     account = adminDAO().get_admin3(email.strip().lower())
 

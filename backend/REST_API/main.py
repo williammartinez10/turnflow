@@ -193,11 +193,11 @@ async def get_time_remaning1(
 ):
     return customerHandler().get_time_remaning2(phone_number, queue_code)
 
-@app.put("/database/customer/complete_customer/{queue_code}/{ticket_id}")
-async def complete_customer1(queue_code: str, ticket_id: int):
-    return customerHandler().complete_customer2(
+@app.put("/database/customer/call_customer/{queue_code}")
+async def call_customer1(queue_code: str, request: Request):
+    return customerHandler().call_customer2(
         queue_code,
-        ticket_id
+        request.session.get("account")
     )
 
 # ===== Admin API Routes =====

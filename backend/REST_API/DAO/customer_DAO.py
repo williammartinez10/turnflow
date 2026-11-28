@@ -7,6 +7,7 @@ from psycopg2.extras import DictCursor
 from psycopg2.pool import SimpleConnectionPool
 import datetime
 from fastapi import HTTPException
+import math
 
 class Customer(BaseModel):
   customer_id: Optional[int] = None
@@ -46,7 +47,7 @@ class customerDAO:
 
   def add_customer3(self, new_customer: Customer):
       ticket_id = customerDAO().list_customers3(new_customer.queue_code)
-      if ticket_id == 0:
+      if ticket_id == []:
          ticket_id = 1
       else:
         ticket_id = ticket_id[0].ticket_id+1
@@ -80,8 +81,6 @@ class customerDAO:
       new_customer.customer_id = cashe[0]
       new_customer.time = cashe[1]
       new_customer.status = cashe[2]
-      if customerDAO().get_next_customer3(new_customer.queue_code).customer_id == new_customer.customer_id:
-         customerDAO().set_next_customer3(new_customer.customer_id, new_customer.queue_code)
       #store and return entry just created in database
       return new_customer
 
@@ -197,47 +196,27 @@ class customerDAO:
       cashe: Customer
       conn = self.pool.getconn()
       cur = conn.cursor(cursor_factory=DictCursor)
+      self.pop_next_customer3(queue_code)
       query = """
-              UPDATE customer
-              SET
-                  status = 'called',
-                  called_time = NOW()
-              WHERE customer_id = (
-                  SELECT customer_id
-                  FROM customer
-                  WHERE queue_id = %s
-                    AND status = 'waiting'
-                  ORDER BY ticket_id
-                  LIMIT 1
-              )
-              RETURNING *
-              """
-#      DELETE FROM next_customer
-#      WHERE next_customer_id = (
-#        SELECT next_customer_id FROM next_customer
-#        WHERE queue_id = %s
-#      )
-#      """
-#      #set up query to make call to database
-#      cur.execute(query, (queue_id,))
-#      query = """
-#      DELETE FROM customer
-#      WHERE customer_id = (
-#        SELECT customer_id FROM customer
-#        WHERE queue_id = %s
-#        ORDER BY ticket_id
-#        LIMIT 1
-#      )
-#      RETURNING *
-#      """ old pop_customer code, under verification
+      DELETE FROM customer
+      WHERE customer_id = (
+        SELECT customer_id FROM customer
+        WHERE queue_id = %s
+        AND status = 'called'
+        ORDER BY ticket_id
+        LIMIT 1
+      )
+      RETURNING *
+      """
       #set up query to make call to database
       cur.execute(query, (queue_id,))
       cashe = cur.fetchone()
       conn.commit()
       cur.close()
       self.pool.putconn(conn)
+      #set up query to make call to database
       if cashe == None:
-         raise HTTPException(status_code=404, detail="queue missing or empty")
+         raise HTTPException(status_code=404, detail="queue missing or empty or next customer has yet to be called")
       retired_customer = Customer(
           customer_id=cashe["customer_id"],
           ticket_id=cashe["ticket_id"],
@@ -247,31 +226,47 @@ class customerDAO:
           called_time=cashe["called_time"],
           status=cashe["status"]
       )
-      next_customer = customerDAO().get_next_customer3(queue_code)
-      if next_customer != None:
-        queueDAO().update_wait_time(datetime.datetime.now(datetime.timezone.utc) - next_customer.time, next_customer.queue_code)
-        customerDAO().set_next_customer3(next_customer.customer_id, next_customer.queue_code)
       return retired_customer
       #return the customer removed from the specified queue
 
-  def complete_customer3(self, queue_code: str, ticket_id: int):
+  def call_customer3(self, queue_code: str):
       queue_id = queueDAO().get_withcode_queue3(queue_code).queue_id
 
       conn = self.pool.getconn()
       cur = conn.cursor(cursor_factory=DictCursor)
 
       query = """
+      SELECT FROM customer
+      WHERE customer_id = (
+        SELECT customer_id FROM customer
+        WHERE queue_id = %s
+        AND status = 'called'
+      )
+      """
+      #set up query to make call to database
+      cur.execute(query, (queue_id,))
+      cashe = cur.fetchone()
+      if cashe is not None:
+          raise HTTPException(
+              status_code=404,
+              detail="Customer already Called."
+          )
+
+      query = """
               UPDATE customer
               SET
-                  status = 'completed',
-                  completed_time = NOW()
-              WHERE queue_id = %s
-                AND ticket_id = %s
-                AND status = 'called'
+                  status = 'called',
+                  called_time = NOW()
+              WHERE customer_id = (
+                  SELECT customer_id FROM customer
+                  WHERE queue_id = %s
+                  ORDER BY ticket_id
+                  LIMIT 1
+              )
               RETURNING * \
               """
 
-      cur.execute(query, (queue_id, ticket_id))
+      cur.execute(query, (queue_id,))
       cashe = cur.fetchone()
 
       if cashe is not None:
@@ -280,7 +275,7 @@ class customerDAO:
               SELECT COUNT(*)
               FROM customer
               WHERE queue_id = %s
-                AND status IN ('waiting', 'called', 'skipped')
+                AND status IN ('waiting')
               """,
               (queue_id,)
           )
@@ -310,6 +305,7 @@ class customerDAO:
               detail="Called customer not found."
           )
 
+      customerDAO().set_next_customer3(queue_code)
       return Customer(**cashe)
 
   def get_next_customer3(self, queue_code: str):
@@ -342,14 +338,15 @@ class customerDAO:
       )
       return next_customer
 
-  def set_next_customer3(self, next_customer: int, queue_code):
+  def set_next_customer3(self, queue_code):
       queue_id = queueDAO().get_withcode_queue3(queue_code).queue_id
       conn = self.pool.getconn()
       cur = conn.cursor(cursor_factory=DictCursor)
+      next_customer = self.get_next_customer3(queue_code)
       query = """
       INSERT INTO next_customer
         (next_customer_id, queue_id, time)
-        VALUES (%s, %s, NOW())
+        VALUES (%s, %s, %s)
       ON CONFLICT (next_customer_id)
         WHERE next_customer
       DO UPDATE SET 
@@ -359,7 +356,7 @@ class customerDAO:
       RETURNING next_customer_id, queue_id, time
       """
       #set up query to make call to database
-      cur.execute(query, (next_customer, queue_id,))
+      cur.execute(query, (next_customer.customer_id, queue_id,next_customer.time))
       cashe = cur.fetchone()
       conn.commit()
       cur.close()
@@ -367,10 +364,28 @@ class customerDAO:
       next_customer = Customer(
           next_customer_id=cashe["next_customer_id"],
           queue_id =["queue_id"],
+          queue_code=queue_code,
           time=cashe["time"]
       )
       #store and return entry just created in database
+      queueDAO().update_wait_time(datetime.datetime.now(datetime.timezone.utc) - next_customer.time, next_customer.queue_code)
       return next_customer
+
+  def pop_next_customer3(self, queue_code: str):
+      queue_id = (queueDAO().get_withcode_queue3(queue_code).queue_id)
+      cashe: Customer
+      conn = self.pool.getconn()
+      cur = conn.cursor(cursor_factory=DictCursor)
+      query = """
+      DELETE FROM next_customer
+      WHERE queue_id = %s
+      RETURNING *
+      """ # old pop_customer code, under verification
+      #set up query to make call to database
+      cur.execute(query, (queue_id,))
+      cashe = cur.fetchone()
+      conn.commit()
+      cur.close()
 
   def get_time_remaning3(self, phone_number: str, queue_code: str):
     time_list: list[int]
@@ -397,7 +412,7 @@ class customerDAO:
     cur = conn.cursor(cursor_factory=DictCursor)
     query = """
     SELECT * FROM customer
-    WHERE queue_id = %s
+    order by customer_id
     """
     #set up query to make call to database
     cur.execute(query, (queue_id,))
@@ -407,17 +422,36 @@ class customerDAO:
     if customer_list == []:
       raise HTTPException(status_code=404, detail="queue empty")
 
-    average_count = 0
-    item_list_sum = datetime.timedelta(0)
-    for time_waited in time_list:
-       average_count += 1
-       item_list_sum = item_list_sum + time_waited
-    average_wait_time = time_waited / average_count
-       
-    customer_count = 0
+    total_expected_wait = datetime.timedelta(seconds=0)
+    time_already_waited = datetime.timedelta(seconds=0)
+    while (total_expected_wait - time_already_waited) <= datetime.timedelta(seconds=0):
 
-    while True:
-        customer_count += 1
-        if customer_list[customer_count-1]["phone_number"] == phone_number:
-            break
-    return customer_count * average_wait_time
+      average_count = 0
+      item_list_sum = datetime.timedelta(0)
+      for time_waited in time_list:
+        average_count += 1
+        item_list_sum = item_list_sum + time_waited
+      average_wait_time = item_list_sum / average_count
+        
+      customer_count = 0
+
+      try:
+          while True:
+              customer_count += 1
+              if customer_list[customer_count - 1]["phone_number"] == phone_number:
+                  break
+      except IndexError:
+          raise HTTPException(status_code=404, detail="customer missing")
+
+      total_expected_wait = customer_count * average_wait_time
+      time_already_waited = datetime.datetime.now(datetime.timezone.utc) - customer_list[customer_count - 1]['time']
+
+      if len(time_list) == 1:
+         break
+      elif (total_expected_wait - time_already_waited) < datetime.timedelta(seconds=0):
+          time_list.sort(reverse=True)
+          cutoff = math.ceil(len(time_list) / 2)
+          time_list[:] = time_list[:cutoff]
+         
+
+    return total_expected_wait - time_already_waited

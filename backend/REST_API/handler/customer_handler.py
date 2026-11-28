@@ -89,10 +89,22 @@ class customerHandler:
 #      }
 # commented out for future storage
 
-  def complete_customer2(self, queue_code: str, ticket_id: int):
-    return customerDAO().complete_customer3(
-      queue_code,
-      ticket_id
+  def call_customer2(self, queue_code: str, account: dict | None):
+
+    if account is None:
+      raise HTTPException(status_code=401, detail="Not logged in.")
+
+    if account.get("role") != "staff" and account.get("role") != "admin":
+      raise HTTPException(status_code=403, detail="Staff or admin access required.")
+
+    if account.get("role" != "admin"):
+      staff_with_priv = staff_privilegeDAO().get_with_staff_privilege_staff_list3(queue_code)
+
+      if account["full_name"] not in staff_with_priv and account.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Staff missing privileges.")
+
+    return customerDAO().call_customer3(
+      queue_code
     )
   
   def get_time_remaning2(self, phone_number: str, queue_code: str):

@@ -15,7 +15,21 @@ interface TicketStatus {
   status: string;
   position: number | null;
   people_ahead: number | null;
+  estimated_wait_seconds: number | null;
   now_serving: number[];
+}
+
+function formatEstimatedWait(seconds: number | null | undefined): string {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
+    return "Estimate unavailable";
+  }
+
+  if (seconds < 60) {
+    return "Less than a minute";
+  }
+
+  const minutes = Math.ceil(seconds / 60);
+  return minutes === 1 ? "About 1 minute" : `About ${minutes} minutes`;
 }
 
 /**
@@ -23,7 +37,6 @@ interface TicketStatus {
  * Refreshes current Queue statistics every five seconds until service is completed.
  * Announces ticket status and position changes to screen readers.
  * Completed tickets display a confirmation and options to join or find a Queue ticket.
- * Estimated waiting time remains pending.
  */
 function CustomerQueueStatus() {
   const location = useLocation();
@@ -169,9 +182,13 @@ function CustomerQueueStatus() {
         : ticket.status === "waiting"
           ? ticket.people_ahead ?? "Unavailable"
           : "Not applicable",
-    estimatedWait: ticket?.status === "called"
-      ? "Your turn"
-      : "Not available yet",
+    estimatedWait: !ticket
+      ? unavailable
+      : ticket.status === "called"
+        ? "Your turn"
+        : ticket.status === "waiting"
+          ? formatEstimatedWait(ticket.estimated_wait_seconds)
+          : "Not applicable",
   };
 
 

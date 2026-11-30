@@ -83,6 +83,8 @@ class customerDAO:
             service.service_name AS service,
             customer.status,
             admin.organization_name,
+            queue.time_list AS wait_samples,
+            EXTRACT(EPOCH FROM (NOW() - customer.time)) AS elapsed_wait_seconds,
             CASE
                 WHEN customer.status = 'waiting'
                 THEN (
@@ -117,13 +119,27 @@ class customerDAO:
           raise HTTPException(status_code=404, detail="ticket missing")
 
       ticket = dict(cashe)
+      wait_samples = ticket.pop("wait_samples") or []
+      elapsed_wait_seconds = ticket.pop("elapsed_wait_seconds")
 
-      # Position 1 identifies the next eligible waiting Customer.
-      # Customers with another status do not have a waiting position.
+      ticket["position"] = None
+      ticket["estimated_wait_seconds"] = None
+
       if ticket["status"] == "waiting":
-          ticket["position"] = ticket["people_ahead"] + 1
-      else:
-          ticket["position"] = None
+          position = ticket["people_ahead"] + 1
+          ticket["position"] = position
+
+          sample_seconds = [
+              sample.total_seconds()
+              for sample in wait_samples
+              if sample is not None and sample.total_seconds() > 0
+          ]
+          if sample_seconds and elapsed_wait_seconds is not None:
+              average_seconds = sum(sample_seconds) / len(sample_seconds)
+              seconds_remaining = (
+                  position * average_seconds - float(elapsed_wait_seconds)
+              )
+              ticket["estimated_wait_seconds"] = max(0, round(seconds_remaining))
 
       return ticket
       #return the matching ticket with its Queue information and current statistics

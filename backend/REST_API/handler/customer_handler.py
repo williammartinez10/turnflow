@@ -37,10 +37,14 @@ class customerHandler:
       return customerDAO().get_ticket3(queue_code, ticket_number)
 
   def list_customers2(self, queue_code: str, account: dict | None):
-    # Check Queue ownership or Staff assignment before returning Customers.
-    queueHandler().get_withcode_queue2(queue_code, account)
+      # Check Queue ownership or Staff assignment before returning Customers.
+      queueHandler().get_withcode_queue2(queue_code, account)
 
-    return customerDAO().list_customers3(queue_code)
+      customers = customerDAO().list_customers3(queue_code)
+      if account and account.get("role") == "staff":
+        return [customer for customer in customers if customer.status != "completed"]
+
+      return customers
 
   # ===== Dashboard Statistics =====
 

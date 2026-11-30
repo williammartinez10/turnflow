@@ -24,6 +24,10 @@ function formatEstimatedWait(seconds: number | null | undefined): string {
     return "Estimate unavailable";
   }
 
+  if (seconds === 0) {
+    return "Next in line";
+  }
+
   if (seconds < 60) {
     return "Less than a minute";
   }

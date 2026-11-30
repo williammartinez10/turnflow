@@ -83,8 +83,25 @@ class customerDAO:
             service.service_name AS service,
             customer.status,
             admin.organization_name,
-            queue.time_list AS wait_samples,
-            EXTRACT(EPOCH FROM (NOW() - customer.time)) AS elapsed_wait_seconds,
+            ARRAY(
+                SELECT EXTRACT(EPOCH FROM (recent.completed_time - recent.called_time))
+                FROM customer AS recent
+                WHERE recent.queue_id = customer.queue_id
+                  AND recent.status = 'completed'
+                  AND recent.completed_time > recent.called_time
+                  AND customer.status = 'waiting'
+                ORDER BY recent.completed_time DESC
+                LIMIT 20
+            ) AS service_samples,
+            (
+                SELECT EXTRACT(EPOCH FROM (NOW() - serving.called_time))
+                FROM customer AS serving
+                WHERE serving.queue_id = customer.queue_id
+                  AND serving.status = 'called'
+                  AND customer.status = 'waiting'
+                ORDER BY serving.ticket_id
+                LIMIT 1
+            ) AS serving_elapsed_seconds,
             CASE
                 WHEN customer.status = 'waiting'
                 THEN (
@@ -119,38 +136,50 @@ class customerDAO:
           raise HTTPException(status_code=404, detail="ticket missing")
 
       ticket = dict(cashe)
-      wait_samples = ticket.pop("wait_samples") or []
-      elapsed_wait_seconds = ticket.pop("elapsed_wait_seconds")
-
+      service_samples = sorted(
+          (float(sample) for sample in ticket.pop("service_samples")),
+          reverse=True,
+      )
+      serving_elapsed = ticket.pop("serving_elapsed_seconds")
       ticket["position"] = None
       ticket["estimated_wait_seconds"] = None
 
-      if ticket["status"] == "waiting":
-          position = ticket["people_ahead"] + 1
-          ticket["position"] = position
+      if ticket["status"] != "waiting":
+          return ticket
 
-          sample_seconds = [
-              sample.total_seconds()
-              for sample in wait_samples
-              if sample is not None and sample.total_seconds() > 0
+      people_ahead = ticket["people_ahead"]
+      ticket["position"] = people_ahead + 1
+      serving_count = len(ticket["now_serving"])
+
+      if serving_count == 0 and people_ahead == 0:
+          ticket["estimated_wait_seconds"] = 0
+          return ticket
+
+      # This estimate assumes the queue serves one ticket at a time.
+      if not service_samples or serving_count > 1:
+          return ticket
+
+      average_service = sum(service_samples) / len(service_samples)
+      remaining_service = 0.0
+
+      if serving_count == 1:
+          if serving_elapsed is None:
+              return ticket
+
+          elapsed = max(0.0, float(serving_elapsed))
+          longer_samples = [
+              duration for duration in service_samples if duration > elapsed
           ]
-          if sample_seconds and elapsed_wait_seconds is not None:
-              elapsed_seconds = float(elapsed_wait_seconds)
-              sample_seconds.sort(reverse=True)
 
-              while True:
-                  average_seconds = sum(sample_seconds) / len(sample_seconds)
-                  seconds_remaining = position * average_seconds - elapsed_seconds
-                  if seconds_remaining > 0 or len(sample_seconds) == 1:
-                      break
+          # Keep a rough estimate while Staff is still serving this ticket.
+          remaining_service = max(60.0, average_service * 0.25)
+          if longer_samples:
+              historical_remaining = sum(longer_samples) / len(longer_samples) - elapsed
+              remaining_service = max(remaining_service, historical_remaining)
 
-                  # Recalculate from the longest half after the estimate expires.
-                  sample_seconds = sample_seconds[:(len(sample_seconds) + 1) // 2]
-
-              ticket["estimated_wait_seconds"] = max(0, round(seconds_remaining))
-
+      total_wait = remaining_service + people_ahead * average_service
+      ticket["estimated_wait_seconds"] = max(1, round(total_wait))
       return ticket
-      #return the matching ticket with its Queue information and current statistics
 
   def list_customers3(self, queue_code: str):
       queue_id = queueDAO().get_withcode_queue3(queue_code).queue_id

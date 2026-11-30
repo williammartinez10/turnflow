@@ -135,10 +135,18 @@ class customerDAO:
               if sample is not None and sample.total_seconds() > 0
           ]
           if sample_seconds and elapsed_wait_seconds is not None:
-              average_seconds = sum(sample_seconds) / len(sample_seconds)
-              seconds_remaining = (
-                  position * average_seconds - float(elapsed_wait_seconds)
-              )
+              elapsed_seconds = float(elapsed_wait_seconds)
+              sample_seconds.sort(reverse=True)
+
+              while True:
+                  average_seconds = sum(sample_seconds) / len(sample_seconds)
+                  seconds_remaining = position * average_seconds - elapsed_seconds
+                  if seconds_remaining > 0 or len(sample_seconds) == 1:
+                      break
+
+                  # Recalculate from the longest half after the estimate expires.
+                  sample_seconds = sample_seconds[:(len(sample_seconds) + 1) // 2]
+
               ticket["estimated_wait_seconds"] = max(0, round(seconds_remaining))
 
       return ticket

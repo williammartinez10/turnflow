@@ -36,41 +36,52 @@ class customerDAO:
       return cashe is not None
 
   def add_customer3(self, new_customer: Customer):
-      ticket_id = customerDAO().list_customers3(new_customer.queue_code)
-      if ticket_id == []:
-         ticket_id = 1
-      else:
-        ticket_id = ticket_id[0].ticket_id+1
-      queue = queueDAO().get_active_withcode_queue3(new_customer.queue_code)
-      queue_id = queue.queue_id
       with database_cursor(cursor_factory=DictCursor) as (conn, cur):
-        query = """
-        INSERT INTO customer
-        (ticket_id, phone_number, queue_id, time)
-        VALUES (%s, %s, %s, NOW())
-        ON CONFLICT (queue_id, phone_number)
-        WHERE status IN ('waiting', 'called', 'skipped')
-        DO NOTHING
-        RETURNING customer_id, time, status
-        """
-        #set up query to make call to database
-        cur.execute(query, (ticket_id, new_customer.phone_number, queue_id))
-        cashe = cur.fetchone()
+        # Reserve a queue-local number even when all earlier tickets were deleted.
+        cur.execute(
+            """
+            UPDATE queue
+            SET last_ticket_number = last_ticket_number + 1
+            FROM service
+            WHERE queue.queue_code = %s
+              AND queue.service_id = service.service_id
+              AND queue.active
+              AND NOT queue.pending_disable
+              AND service.active
+            RETURNING queue.queue_id, queue.last_ticket_number
+            """,
+            (new_customer.queue_code,),
+        )
+        queue = cur.fetchone()
+        if queue is None:
+            raise HTTPException(status_code=404, detail="queue missing")
+
+        cur.execute(
+            """
+            INSERT INTO customer (ticket_id, phone_number, queue_id, time)
+            VALUES (%s, %s, %s, NOW())
+            ON CONFLICT (queue_id, phone_number)
+            WHERE status IN ('waiting', 'called', 'skipped')
+            DO NOTHING
+            RETURNING customer_id, time, status
+            """,
+            (queue["last_ticket_number"], new_customer.phone_number, queue["queue_id"]),
+        )
+        customer = cur.fetchone()
+        if customer is None:
+            raise HTTPException(
+                status_code=409,
+                detail="You already have an active ticket in this queue. Use Find My Ticket to view it.",
+            )
         conn.commit()
 
-      # Handle a duplicate blocked by the database during simultaneous requests.
-      if cashe is None:
-          raise HTTPException(
-              status_code=409,
-              detail="You already have an active ticket in this queue. Use Find My Ticket to view it."
-          )
-      new_customer.ticket_id = ticket_id
-      new_customer.customer_id = cashe[0]
-      new_customer.time = cashe[1]
-      new_customer.status = cashe[2]
-      if customerDAO().get_next_customer3(new_customer.queue_code).customer_id == new_customer.customer_id:
-         customerDAO().set_next_customer3(new_customer.customer_id, new_customer.queue_code)
-      #store and return entry just created in database
+      new_customer.ticket_id = queue["last_ticket_number"]
+      new_customer.customer_id = customer["customer_id"]
+      new_customer.time = customer["time"]
+      new_customer.status = customer["status"]
+      next_customer = self.get_next_customer3(new_customer.queue_code)
+      if next_customer is not None and next_customer.customer_id == new_customer.customer_id:
+          self.set_next_customer3(new_customer.customer_id, new_customer.queue_code)
       return new_customer
 
   def get_ticket3(self, queue_code: str, ticket_number: int):
@@ -83,16 +94,7 @@ class customerDAO:
             service.service_name AS service,
             customer.status,
             admin.organization_name,
-            ARRAY(
-                SELECT EXTRACT(EPOCH FROM (recent.completed_time - recent.called_time))
-                FROM customer AS recent
-                WHERE recent.queue_id = customer.queue_id
-                  AND recent.status = 'completed'
-                  AND recent.completed_time > recent.called_time
-                  AND customer.status = 'waiting'
-                ORDER BY recent.completed_time DESC
-                LIMIT 20
-            ) AS service_samples,
+            queue.service_duration_history AS service_samples,
             (
                 SELECT EXTRACT(EPOCH FROM (NOW() - serving.called_time))
                 FROM customer AS serving
@@ -223,7 +225,7 @@ class customerDAO:
   # ===== End Dashboard Statistics =====
 
 
-  def pop_customer3(self, queue_code: str):
+  def call_customer3(self, queue_code: str):
       queue_id = queueDAO().get_withcode_queue3(queue_code).queue_id
       cashe: Customer
       with database_cursor(cursor_factory=DictCursor) as (conn, cur):
@@ -240,6 +242,7 @@ class customerDAO:
                     ORDER BY ticket_id
                     LIMIT 1
                 )
+                AND status = 'waiting'
                 RETURNING *
                 """
   #      DELETE FROM next_customer
@@ -260,12 +263,15 @@ class customerDAO:
   #      )
   #      RETURNING *
   #      """ old pop_customer code, under verification
+
         #set up query to make call to database
         cur.execute(query, (queue_id,))
         cashe = cur.fetchone()
         conn.commit()
+
       if cashe == None:
          raise HTTPException(status_code=404, detail="queue missing or empty")
+      
       retired_customer = Customer(
           customer_id=cashe["customer_id"],
           ticket_id=cashe["ticket_id"],
@@ -275,67 +281,72 @@ class customerDAO:
           called_time=cashe["called_time"],
           status=cashe["status"]
       )
+
       next_customer = customerDAO().get_next_customer3(queue_code)
+      
       if next_customer != None:
         queueDAO().update_wait_time(datetime.datetime.now(datetime.timezone.utc) - next_customer.time, next_customer.queue_code)
         customerDAO().set_next_customer3(next_customer.customer_id, next_customer.queue_code)
       return retired_customer
       #return the customer removed from the specified queue
 
-  def complete_customer3(self, queue_code: str, ticket_id: int):
-      queue_id = queueDAO().get_withcode_queue3(queue_code).queue_id
-
+  def pop_customer3(self, queue_code: str, ticket_id: int):
       with database_cursor(cursor_factory=DictCursor) as (conn, cur):
+        # Serialize ticket creation and completion for this queue.
+        cur.execute(
+            "SELECT queue_id FROM queue WHERE queue_code = %s FOR UPDATE",
+            (queue_code,),
+        )
+        queue = cur.fetchone()
+        if queue is None:
+            raise HTTPException(status_code=404, detail="queue missing")
 
-        query = """
-                UPDATE customer
-                SET
-                    status = 'completed',
-                    completed_time = NOW()
-                WHERE queue_id = %s
-                  AND ticket_id = %s
-                  AND status = 'called'
-                RETURNING * \
-                """
+        queue_id = queue["queue_id"]
+        cur.execute(
+            """
+            DELETE FROM customer
+            WHERE queue_id = %s AND ticket_id = %s AND status = 'called'
+            RETURNING customer_id, ticket_id, time, called_time,
+                      clock_timestamp() AS completed_time
+            """,
+            (queue_id, ticket_id),
+        )
+        customer = cur.fetchone()
+        if customer is None:
+            raise HTTPException(status_code=404, detail="Called customer not found.")
 
-        cur.execute(query, (queue_id, ticket_id))
-        cashe = cur.fetchone()
-
-        if cashe is not None:
-            cur.execute(
-                """
-                SELECT COUNT(*)
-                FROM customer
-                WHERE queue_id = %s
-                  AND status IN ('waiting', 'called', 'skipped')
-                """,
-                (queue_id,)
-            )
-
-            active_tickets = cur.fetchone()[0]
-
-            if active_tickets == 0:
+        if customer["called_time"] is not None:
+            duration = (customer["completed_time"] - customer["called_time"]).total_seconds()
+            if duration > 0:
                 cur.execute(
                     """
                     UPDATE queue
-                    SET
-                        active = FALSE,
-                        pending_disable = FALSE
+                    SET service_duration_history =
+                        array_append(
+                            service_duration_history[GREATEST(cardinality(service_duration_history) - 18, 1):],
+                            %s::double precision
+                        )
                     WHERE queue_id = %s
-                      AND pending_disable = TRUE
                     """,
-                    (queue_id,)
+                    (duration, queue_id),
                 )
 
+        cur.execute(
+            """
+            UPDATE queue
+            SET active = FALSE, pending_disable = FALSE
+            WHERE queue_id = %s
+              AND pending_disable
+              AND NOT EXISTS (
+                  SELECT 1 FROM customer
+                  WHERE queue_id = %s AND status IN ('waiting', 'called', 'skipped')
+              )
+            """,
+            (queue_id, queue_id),
+        )
         conn.commit()
 
-      if cashe is None:
-          raise HTTPException(
-              status_code=404,
-              detail="Called customer not found."
-          )
-
-      return Customer(**cashe)
+      return Customer(**customer, queue_code=queue_code, status="completed")
 
   def get_next_customer3(self, queue_code: str):
       queue_id = queueDAO().get_withcode_queue3(queue_code).queue_id
@@ -370,9 +381,11 @@ class customerDAO:
         query = """
         INSERT INTO next_customer
           (next_customer_id, queue_id, time)
-          VALUES (%s, %s, NOW())
+        SELECT customer_id, queue_id, NOW()
+        FROM customer
+        WHERE customer_id = %s AND queue_id = %s
+        FOR KEY SHARE
         ON CONFLICT (next_customer_id)
-          WHERE next_customer
         DO UPDATE SET
           next_customer_id = EXCLUDED.next_customer_id,
           queue_id = EXCLUDED.queue_id,
@@ -383,9 +396,12 @@ class customerDAO:
         cur.execute(query, (next_customer, queue_id,))
         cashe = cur.fetchone()
         conn.commit()
+      if cashe is None:
+          return None
+
       next_customer = Customer(
-          next_customer_id=cashe["next_customer_id"],
-          queue_id =["queue_id"],
+          customer_id=cashe["next_customer_id"],
+          queue_code=queue_code,
           time=cashe["time"]
       )
       #store and return entry just created in database

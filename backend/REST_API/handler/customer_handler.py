@@ -54,11 +54,11 @@ class customerHandler:
 
   # ===== End Dashboard Statistics =====
 
-  def pop_customer2(self, queue_code: str, account: dict | None):
+  def call_customer2(self, queue_code: str, account: dict | None):
     # Check Queue ownership or Staff assignment before calling a Customer.
     queueHandler().get_withcode_queue2(queue_code, account)
 
-    return customerDAO().pop_customer3(queue_code)
+    return customerDAO().call_customer3(queue_code)
 
 #  def pop_customer2(self, queue_code: str, account: dict | None):
 #    if account is None:
@@ -78,8 +78,8 @@ class customerHandler:
 #      }
 # commented out for future storage
 
-  def complete_customer2(self, queue_code: str, ticket_id: int):
-    return customerDAO().complete_customer3(
+  def pop_customer2(self, queue_code: str, ticket_id: int):
+    return customerDAO().pop_customer3(
       queue_code,
       ticket_id
     )

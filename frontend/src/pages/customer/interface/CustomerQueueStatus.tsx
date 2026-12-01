@@ -54,6 +54,7 @@ function CustomerQueueStatus() {
   const [ticket, setTicket] = useState<TicketStatus | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [ticketMissing, setTicketMissing] = useState(false);
 
   const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
@@ -63,6 +64,7 @@ function CustomerQueueStatus() {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     setTicket(null);
+    setTicketMissing(false);
     setError("");
     setIsLoading(false);
 
@@ -86,6 +88,16 @@ function CustomerQueueStatus() {
           `${apiBaseUrl}/database/customer/get_ticket?${params}`,
           { signal: controller.signal }
         );
+
+        if (response.status === 404) {
+          if (!controller.signal.aborted) {
+            setTicket(null);
+            setTicketMissing(true);
+            setError("");
+            shouldRefresh = false;
+          }
+          return;
+        }
 
         if (!response.ok) {
           throw new Error("Could not retrieve ticket information.");
@@ -152,10 +164,15 @@ function CustomerQueueStatus() {
     },
   };
 
-  const currentStatus = statuses[ticket?.status ?? location.state?.status] || {
-    title: "Status Unavailable",
-    description: "Look up your ticket again to retrieve its current status.",
-  };
+  const currentStatus = ticketMissing
+    ? {
+        title: "Ticket no longer available",
+        description: "This ticket could not be found in the queue.",
+      }
+    : statuses[ticket?.status ?? location.state?.status] || {
+        title: "Status Unavailable",
+        description: "Look up your ticket again to retrieve its current status.",
+      };
 
   // Show the completion view only after confirmation from the backend.
   const isCompleted = ticket?.status === "completed";
@@ -245,7 +262,7 @@ function CustomerQueueStatus() {
             </div>
           </div>
 
-          {!isCompleted && (
+          {!isCompleted && !ticketMissing && (
             <div className="customer-queue-status-grid">
               <div className="customer-queue-status-item">
                 <span className="customer-queue-status-label">
@@ -311,7 +328,7 @@ function CustomerQueueStatus() {
             </div>
           </div>
 
-          {isCompleted && (
+          {(isCompleted || ticketMissing) && (
             <div className="customer-queue-completed-actions">
               <Link
                 className="customer-queue-join-another"
@@ -335,7 +352,7 @@ function CustomerQueueStatus() {
             </p>
           )}
 
-          {!isCompleted && (
+          {!isCompleted && !ticketMissing && (
             <div className="customer-queue-update-info">
               <Info size={18} strokeWidth={2} />
 

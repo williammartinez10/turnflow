@@ -146,14 +146,14 @@ async def count_waiting_customers1(admin_id: int):
     return customerHandler().count_waiting_customers2(admin_id)
 
 # Calls the next waiting Customer and schedules a turn-notification SMS.
-@app.delete("/database/customer/pop_customer_from_{queue_code}")
-async def pop_customer(
+@app.put("/database/customer/call_customer/{queue_code}")
+async def call_customer(
     queue_code: str,
     request: Request,
     background_tasks: BackgroundTasks,
     status_code=201,
 ):
-    customer = customerHandler().pop_customer2(
+    customer = customerHandler().call_customer2(
         queue_code,
         request.session.get("account")
     )
@@ -193,8 +193,9 @@ async def get_time_remaning1(
 ):
     return customerHandler().get_time_remaning2(phone_number, queue_code)
 
-@app.put("/database/customer/complete_customer/{queue_code}/{ticket_id}")
-async def complete_customer1(
+# Finishes service and removes the called ticket.
+@app.delete("/database/customer/pop_customer_from_{queue_code}")
+async def pop_customer(
     queue_code: str,
     ticket_id: int,
     request: Request,
@@ -219,7 +220,7 @@ async def complete_customer1(
     else:
         raise HTTPException(status_code=403, detail="Staff or Admin access required.")
 
-    return customerHandler().complete_customer2(
+    return customerHandler().pop_customer2(
         queue_code,
         ticket_id
     )

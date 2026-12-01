@@ -178,15 +178,14 @@ class AccessControlUser(HttpUser):
             },
         )
 
-        call_path = f"/database/customer/pop_customer_from_{QUEUE_CODE}"
-        complete_path = (
-            f"/database/customer/complete_customer/{QUEUE_CODE}/{CALLED_TICKET}"
-        )
+        call_path = f"/database/customer/call_customer/{QUEUE_CODE}"
+        pop_path = f"/database/customer/pop_customer_from_{QUEUE_CODE}"
+        complete_path = f"{pop_path}?ticket_id={CALLED_TICKET}"
 
         # Stop if an unauthorized action is not rejected.
         for method, path, name in [
-            ("DELETE", call_path, "Logged-out user cannot call a Customer"),
-            ("PUT", complete_path, "Logged-out user cannot complete a ticket"),
+            ("PUT", call_path, "Logged-out user cannot call a Customer"),
+            ("DELETE", complete_path, "Logged-out user cannot complete a ticket"),
         ]:
             passed, _ = self.check(method, path, name, (401,))
             if not passed:
@@ -210,8 +209,8 @@ class AccessControlUser(HttpUser):
             self.check("GET", path, name, (403, 404))
 
         for method, path, name in [
-            ("DELETE", call_path, "Other Admin cannot call a Customer"),
-            ("PUT", complete_path, "Other Admin cannot complete a ticket"),
+            ("PUT", call_path, "Other Admin cannot call a Customer"),
+            ("DELETE", complete_path, "Other Admin cannot complete a ticket"),
         ]:
             passed, _ = self.check(method, path, name, (403,))
             if not passed:
@@ -250,7 +249,7 @@ class AccessControlUser(HttpUser):
 
         # The authorized call changes one fictional waiting ticket.
         passed, called = self.check(
-            "DELETE",
+            "PUT",
             call_path,
             "Assigned Staff can call a Customer",
             (200,),
@@ -268,10 +267,11 @@ class AccessControlUser(HttpUser):
 
         # Complete the fictional Customer called by this test.
         self.check(
-            "PUT",
-            f"/database/customer/complete_customer/{QUEUE_CODE}/{called_ticket}",
+            "DELETE",
+            pop_path,
             "Assigned Staff can complete a ticket",
             (200,),
+            params={"ticket_id": called_ticket},
             validate=lambda ticket: (
                 ticket.get("ticket_id") == called_ticket
                 and ticket.get("status") == "completed"

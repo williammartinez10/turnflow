@@ -50,7 +50,9 @@ active BOOLEAN NOT NULL DEFAULT TRUE,
 pending_disable BOOLEAN NOT NULL DEFAULT FALSE,
 admin_id INTEGER NOT NULL REFERENCES admin(admin_id),
 organization_name TEXT,
-time_list INTERVAL[]
+time_list INTERVAL[],
+last_ticket_number INTEGER NOT NULL DEFAULT 0,
+service_duration_history DOUBLE PRECISION[] NOT NULL DEFAULT ARRAY[]::DOUBLE PRECISION[]
 );
 
 CREATE TABLE customer(
@@ -71,7 +73,7 @@ status TEXT NOT NULL DEFAULT 'waiting'
 
 CREATE TABLE next_customer(
 next_customer_id integer PRIMARY KEY,
-FOREIGN KEY (next_customer_id) REFERENCES customer(customer_id),
+FOREIGN KEY (next_customer_id) REFERENCES customer(customer_id) ON DELETE CASCADE,
 queue_id integer,
 FOREIGN KEY (queue_id) REFERENCES queue(queue_id),
 time TIMESTAMPTZ

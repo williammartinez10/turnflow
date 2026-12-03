@@ -19,6 +19,8 @@ sys.modules["backend.REST_API.sms"] = sms
 
 from backend.REST_API.main import app
 
+app.state.disable_approaching_sms = True
+
 
 @app.get("/load-test/sms-status")
 def sms_status():

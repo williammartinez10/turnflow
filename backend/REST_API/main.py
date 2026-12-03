@@ -1,6 +1,13 @@
 # Imports the tools needed to create the API (Application Programming Interface), handle requests,
 # manage login sessions, and allow communication with the frontend.
+import asyncio
+import logging
 import os
+from contextlib import asynccontextmanager
+
+from psycopg2.extras import DictCursor
+
+from backend.REST_API.dbpool import database_cursor
 from starlette.middleware.sessions import SessionMiddleware
 
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
@@ -45,7 +52,130 @@ from backend.REST_API.sms import send_sms
 # When the frontend sends an HTTP request to an API route,
 # FastAPI matches the request to the route, runs the associated function,
 # and sends the function's result back to the frontend as the response.
-app = FastAPI()
+
+logger = logging.getLogger(__name__)
+
+# When SMS is enabled, the backend checks the existing wait estimates even when the customer
+# page is closed. It attempts one approaching-turn text per waiting ticket at five minutes or less. 
+# 
+# The call endpoint still sends the separate text that tells the customer it is their turn.
+APPROACHING_TURN_SECONDS = 420
+
+
+def approaching_sms_candidates() -> list[tuple[int, str, int]]:
+    with database_cursor() as (_, cursor):
+        cursor.execute(
+            """
+            WITH waiting AS (
+                SELECT customer_id, queue_id, ticket_id, approaching_sms_claimed_at,
+                       RANK() OVER (PARTITION BY queue_id ORDER BY ticket_id) - 1 AS people_ahead
+                FROM customer
+                WHERE status = 'waiting'
+            )
+            SELECT waiting.customer_id, queue.queue_code, waiting.ticket_id
+            FROM waiting
+            JOIN queue USING (queue_id)
+            WHERE queue.active
+              AND waiting.approaching_sms_claimed_at IS NULL
+              AND (
+                  waiting.people_ahead = 0
+                  OR waiting.people_ahead * (
+                      SELECT AVG(duration)
+                      FROM unnest(queue.service_duration_history) AS history(duration)
+                  ) <= %s + 0.5
+              )
+            ORDER BY waiting.people_ahead, waiting.customer_id
+            """,
+            (APPROACHING_TURN_SECONDS,),
+        )
+        return cursor.fetchall()
+
+
+def maybe_send_approaching_sms(
+    customer_id: int, queue_code: str, ticket_id: int
+) -> bool:
+    try:
+        ticket = customerHandler().get_ticket2(queue_code, ticket_id)
+    except HTTPException as error:
+        if error.status_code == 404:
+            return False
+        raise
+
+    estimate = ticket["estimated_wait_seconds"]
+    if ticket["status"] != "waiting" or estimate is None or estimate > APPROACHING_TURN_SECONDS:
+        return False
+
+    with database_cursor(cursor_factory=DictCursor) as (connection, cursor):
+        # Claim before submitting so two workers cannot send the same alert.
+        cursor.execute(
+            """
+            UPDATE customer
+            SET approaching_sms_claimed_at = NOW()
+            FROM queue
+            WHERE customer.customer_id = %s
+              AND customer.queue_id = queue.queue_id
+              AND queue.active
+              AND customer.status = 'waiting'
+              AND customer.phone_number IS NOT NULL
+              AND customer.approaching_sms_claimed_at IS NULL
+            RETURNING customer.phone_number
+            """,
+            (customer_id,),
+        )
+        recipient = cursor.fetchone()
+        connection.commit()
+
+    if recipient is None:
+        return False
+
+    sid = send_sms(
+        recipient["phone_number"],
+        "TurnFlow: Your turn is coming up! Please start heading back to the "
+        "service area. We'll text you again when it's your turn.",
+    )
+    if sid is None:
+        logger.warning("Approaching-turn SMS submission could not be confirmed.")
+    return True
+
+
+def send_approaching_turn_alerts(stop: asyncio.Event) -> None:
+    for candidate in approaching_sms_candidates():
+        if stop.is_set():
+            return
+        maybe_send_approaching_sms(*candidate)
+
+
+async def monitor_approaching_sms(stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(send_approaching_turn_alerts, stop)
+        except Exception as error:
+            logger.error("Approaching-turn SMS check failed (%s).", type(error).__name__)
+
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=5)
+        except TimeoutError:
+            pass
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if getattr(app.state, "disable_approaching_sms", False) or (
+        os.getenv("SMS_ENABLED", "false").strip().lower() != "true"
+    ):
+        yield
+        return
+
+    stop = asyncio.Event()
+    worker = asyncio.create_task(monitor_approaching_sms(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await worker
+
+
+app = FastAPI(lifespan=lifespan)
 
 # Create backend/.env containing SESSION_SECRET_KEY=<random key>.
 # Generate a key: python3 -c "import secrets; print(secrets.token_hex(32))"

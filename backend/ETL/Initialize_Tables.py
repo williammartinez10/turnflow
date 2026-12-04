@@ -1,5 +1,7 @@
 import psycopg2
 
+import os
+
 #DB_CONFIG = {
 #    "dbname": "TurnFlow_Database",
 #    "user": "dbuser",
@@ -8,16 +10,9 @@ import psycopg2
 #    "port": 8982,
 #}  # client config
 
-DB_CONFIG = {
-    "dbname": "turnflow_database",
-    "user": "turnflow_database_user",
-    "password": "A07ZR9U3djPACmmKT34d4YLrfsJYETSf",
-    "host": "dpg-dc30o08u01pc73d96ks0-a.virginia-postgres.render.com",
-    "port": 5432,
-}  # server config
-
-conn = psycopg2.connect(**DB_CONFIG)
+conn = psycopg2.connect(os.environ["INIT_DATABASE_URL"])
 cur = conn.cursor()
+
 query = """
 DROP TABLE IF EXISTS customer CASCADE;
 DROP TABLE IF EXISTS next_customer CASCADE;

@@ -15,7 +15,25 @@ interface TicketStatus {
   status: string;
   position: number | null;
   people_ahead: number | null;
+  estimated_wait_seconds: number | null;
   now_serving: number[];
+}
+
+function formatEstimatedWait(seconds: number | null | undefined): string {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
+    return "Estimate unavailable";
+  }
+
+  if (seconds === 0) {
+    return "Next in line";
+  }
+
+  if (seconds < 60) {
+    return "Less than a minute";
+  }
+
+  const minutes = Math.ceil(seconds / 60);
+  return minutes === 1 ? "About 1 minute" : `About ${minutes} minutes`;
 }
 
 /**
@@ -23,7 +41,6 @@ interface TicketStatus {
  * Refreshes current Queue statistics every five seconds until service is completed.
  * Announces ticket status and position changes to screen readers.
  * Completed tickets display a confirmation and options to join or find a Queue ticket.
- * Estimated waiting time remains pending.
  */
 function CustomerQueueStatus() {
   const location = useLocation();
@@ -37,6 +54,7 @@ function CustomerQueueStatus() {
   const [ticket, setTicket] = useState<TicketStatus | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [ticketMissing, setTicketMissing] = useState(false);
 
   const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
@@ -46,6 +64,7 @@ function CustomerQueueStatus() {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     setTicket(null);
+    setTicketMissing(false);
     setError("");
     setIsLoading(false);
 
@@ -69,6 +88,16 @@ function CustomerQueueStatus() {
           `${apiBaseUrl}/database/customer/get_ticket?${params}`,
           { signal: controller.signal }
         );
+
+        if (response.status === 404) {
+          if (!controller.signal.aborted) {
+            setTicket(null);
+            setTicketMissing(true);
+            setError("");
+            shouldRefresh = false;
+          }
+          return;
+        }
 
         if (!response.ok) {
           throw new Error("Could not retrieve ticket information.");
@@ -135,10 +164,15 @@ function CustomerQueueStatus() {
     },
   };
 
-  const currentStatus = statuses[ticket?.status ?? location.state?.status] || {
-    title: "Status Unavailable",
-    description: "Look up your ticket again to retrieve its current status.",
-  };
+  const currentStatus = ticketMissing
+    ? {
+        title: "Ticket no longer available",
+        description: "This ticket could not be found in the queue.",
+      }
+    : statuses[ticket?.status ?? location.state?.status] || {
+        title: "Status Unavailable",
+        description: "Look up your ticket again to retrieve its current status.",
+      };
 
   // Show the completion view only after confirmation from the backend.
   const isCompleted = ticket?.status === "completed";
@@ -169,9 +203,13 @@ function CustomerQueueStatus() {
         : ticket.status === "waiting"
           ? ticket.people_ahead ?? "Unavailable"
           : "Not applicable",
-    estimatedWait: ticket?.status === "called"
-      ? "Your turn"
-      : "Not available yet",
+    estimatedWait: !ticket
+      ? unavailable
+      : ticket.status === "called"
+        ? "Your turn"
+        : ticket.status === "waiting"
+          ? formatEstimatedWait(ticket.estimated_wait_seconds)
+          : "Not applicable",
   };
 
 
@@ -224,7 +262,7 @@ function CustomerQueueStatus() {
             </div>
           </div>
 
-          {!isCompleted && (
+          {!isCompleted && !ticketMissing && (
             <div className="customer-queue-status-grid">
               <div className="customer-queue-status-item">
                 <span className="customer-queue-status-label">
@@ -290,7 +328,7 @@ function CustomerQueueStatus() {
             </div>
           </div>
 
-          {isCompleted && (
+          {(isCompleted || ticketMissing) && (
             <div className="customer-queue-completed-actions">
               <Link
                 className="customer-queue-join-another"
@@ -314,7 +352,7 @@ function CustomerQueueStatus() {
             </p>
           )}
 
-          {!isCompleted && (
+          {!isCompleted && !ticketMissing && (
             <div className="customer-queue-update-info">
               <Info size={18} strokeWidth={2} />
 

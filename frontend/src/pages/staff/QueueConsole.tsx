@@ -27,6 +27,11 @@ function QueueConsole() {
     const [currentCustomer, setCurrentCustomer] =
         useState<CurrentCustomer | null>(null);
 
+    // Stores the estimated waiting time for a new Customer in seconds.
+    // Null indicates that an estimate is unavailable.
+    const [estimatedWait, setEstimatedWait] =
+        useState<number | null>(null);
+
     const [currentCustomerLoading, setCurrentCustomerLoading] =
         useState(true);
 
@@ -100,10 +105,33 @@ function QueueConsole() {
                 const customer: CurrentCustomer | null =
                     await customerResponse.json();
 
+                // Retrieve the estimated wait independently of existing tickets.
+                let estimatedWaitSeconds: number | null = null;
+
+                try {
+                    const estimateResponse = await fetch(
+                        `${apiBaseUrl}/database/customer/get_queue_estimate?queue_code=${encodeURIComponent(selectedQueue.queue_code)}`,
+                        {
+                            credentials: "include",
+                            signal: controller.signal,
+                        }
+                    );
+
+                    if (estimateResponse.ok) {
+                        const estimate = await estimateResponse.json();
+
+                        estimatedWaitSeconds =
+                            estimate.estimated_wait_seconds ?? null;
+                    }
+                } catch (error) {
+                    console.error("Could not retrieve estimated wait.", error);
+                }
+
                 if (!controller.signal.aborted) {
                     setQueue(selectedQueue);
                     setCurrentCustomer(customer);
                     setCurrentCustomerError(false);
+                    setEstimatedWait(estimatedWaitSeconds);
                 }
 
             } catch (error) {
@@ -112,6 +140,7 @@ function QueueConsole() {
                     setQueue(null);
                     setCurrentCustomer(null);
                     setCurrentCustomerError(true);
+                    setEstimatedWait(null);
                 }
 
             } finally {
@@ -434,7 +463,11 @@ function QueueConsole() {
 
                         <div className="queue-console-stat">
                             <span>Estimated Wait</span>
-                            <strong>—</strong>
+                            <strong>
+                                {estimatedWait === null
+                                    ? "—"
+                                    : `${Math.ceil(estimatedWait / 60)} min`}
+                            </strong>
                         </div>
 
                     </div>

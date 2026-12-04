@@ -6,6 +6,10 @@ from starlette.middleware.sessions import SessionMiddleware
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+import asyncio
+from fastapi.responses import StreamingResponse
+from backend.REST_API.ticket_status import subscribe, unsubscribe
+
 # Imports the handlers and data models used by the API routes.
 
 from backend.REST_API.handler.customer_handler import customerHandler
@@ -133,6 +137,12 @@ async def add_customer1(
 async def get_ticket1(queue_code: str, ticket_number: int):
     return customerHandler().get_ticket2(queue_code, ticket_number)
 
+# Retrieve the estimated waiting time for a Queue
+# without requiring an existing Customer ticket.
+@app.get("/database/customer/get_queue_estimate")
+def get_queue_estimate1(queue_code: str):
+    return customerHandler().get_queue_estimate2(queue_code)
+
 # Gets the customers currently associated with a specific queue.
 @app.get("/database/customer/get_queue_{queue_code}")
 async def list_customers1(queue_code: str, request: Request, status_code=201):
@@ -192,19 +202,37 @@ async def pop_customer(
     return customer
 
 
-@app.get("/database/customer/get_time_remaning")
-async def get_time_remaning1(
-    phone_number: str,
-    queue_code: str,
-):
-    return customerHandler().get_time_remaning2(phone_number, queue_code)
+@app.get("/database/customer/ticket_events")
+async def ticket_events(queue_code: str, ticket_number: int):
 
-# @app.put("/database/customer/complete_customer/{queue_code}/{ticket_id}")
-# async def complete_customer1(queue_code: str, ticket_id: int):
-#     return customerHandler().complete_customer2(
-#         queue_code,
-#         ticket_id
-#     )
+    async def event_stream():
+        event = subscribe(queue_code, ticket_number)
+
+        try:
+            # Establish the connection with the Customer page.
+            yield ": connected\n\n"
+
+            while True:
+                try:
+                    status = await asyncio.wait_for(event.get(), timeout=15)
+
+                    # Notify the Customer of their final ticket status.
+                    yield f'event: {status}\ndata: {{"status":"{status}"}}\n\n'
+                    break
+
+                except asyncio.TimeoutError:
+                    # Keep the connection alive while waiting.
+                    yield ": heartbeat\n\n"
+
+        finally:
+            # Remove the listener when the connection closes.
+            unsubscribe(queue_code, ticket_number, event)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"}
+    )
 
 # ===== Admin API Routes =====
 # These routes handle admin account requests such as creating,
@@ -252,6 +280,13 @@ def validate_invitation_code1(
 ):
     return adminHandler().validate_invitation_code2(
         invitation_code
+    )
+
+# Retrieves the average recorded waiting time for the logged-in Admin.
+@app.get("/database/customer/get_average_wait")
+def get_average_wait1(request: Request):
+    return customerHandler().get_average_wait2(
+        request.session.get("account")
     )
 
 

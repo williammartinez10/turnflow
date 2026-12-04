@@ -36,6 +36,10 @@ class customerHandler:
   def get_ticket2(self, queue_code: str, ticket_number: int):
       return customerDAO().get_ticket3(queue_code, ticket_number)
 
+  # Retrieve the estimated waiting time for the Queue without requiring a specific Customer ticket.
+  def get_queue_estimate2(self, queue_code: str):
+      return customerDAO().get_queue_estimate3(queue_code)
+
   def list_customers2(self, queue_code: str, account: dict | None):
     if account is None:
       raise HTTPException(status_code=401, detail="Not logged in.")
@@ -55,6 +59,16 @@ class customerHandler:
   # Returns the number of active customers waiting in this admin's queues.
   def count_waiting_customers2(self, admin_id: int):
     return customerDAO().count_waiting_customers3(admin_id)
+
+    # Retrieves the average recorded waiting time for the logged-in Admin.
+  def get_average_wait2(self, account: dict | None):
+    if account is None:
+      raise HTTPException(status_code=401, detail="Not logged in.")
+
+    if account.get("role") != "admin":
+      raise HTTPException(status_code=403, detail="Admin access required.")
+
+    return customerDAO().get_average_wait3(account["admin_id"])
 
   # ===== End Dashboard Statistics =====
 
@@ -211,19 +225,19 @@ class customerHandler:
       return_token
     )
   
-  def get_time_remaning2(self, phone_number: str, queue_code: str):
-    if not phone_number:
-      raise HTTPException(status_code=401, detail="phone_number is required")
-    if not queue_code:
-      raise HTTPException(status_code=401, detail="queue_code is required")
-
-    if len(phone_number) < 12 or len(phone_number) > 12:
-      raise HTTPException(status_code=401, detail="invalid phone number")
-    
-    if phone_number[3] != "-" or phone_number[7] != "-":
-      raise HTTPException(status_code=401, detail="invalid phone number")
-    
-    if not phone_number[0:3].isdigit() or not phone_number[4:7].isdigit() or not phone_number[8:12].isdigit():
-      raise HTTPException(status_code=401, detail="invalid phone number")
-
-    return customerDAO().get_time_remaning3(phone_number, queue_code)
+  # def get_time_remaning2(self, phone_number: str, queue_code: str):
+  #   if not phone_number:
+  #     raise HTTPException(status_code=401, detail="phone_number is required")
+  #   if not queue_code:
+  #     raise HTTPException(status_code=401, detail="queue_code is required")
+  #
+  #   if len(phone_number) < 12 or len(phone_number) > 12:
+  #     raise HTTPException(status_code=401, detail="invalid phone number")
+  #
+  #   if phone_number[3] != "-" or phone_number[7] != "-":
+  #     raise HTTPException(status_code=401, detail="invalid phone number")
+  #
+  #   if not phone_number[0:3].isdigit() or not phone_number[4:7].isdigit() or not phone_number[8:12].isdigit():
+  #     raise HTTPException(status_code=401, detail="invalid phone number")
+  #
+  #   return customerDAO().get_time_remaning3(phone_number, queue_code)

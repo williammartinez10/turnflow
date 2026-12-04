@@ -15,6 +15,7 @@ interface TicketStatus {
   position: number | null;
   people_ahead: number | null;
   now_serving: number[];
+  estimated_wait_seconds?: number | null;
 }
 
 /**
@@ -55,17 +56,57 @@ function CustomerQueueStatus() {
       return;
     }
 
+    const params = new URLSearchParams({
+      queue_code: queueCode,
+      ticket_number: String(ticketNumber),
+    });
+
+    // Listen for the Customer's completion notification.
+    const events = new EventSource(
+      `${apiBaseUrl}/database/customer/ticket_events?${params}`
+    );
+
+    // Display the appropriate final ticket status.
+    const handleFinalStatus = (status: "completed" | "no_show") => {
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      // Stop automatic ticket retrieval.
+      controller.abort();
+      clearTimeout(timer);
+      events.close();
+
+      // Display the existing final status screen.
+      setTicket((previous) => ({
+        ...previous,
+        ticket_number: Number(ticketNumber),
+        queue_code: queueCode,
+        status: status,
+        position: null,
+        people_ahead: null,
+        now_serving: [],
+      }));
+
+      setError("");
+      setIsLoading(false);
+    };
+
+    // Listen for both final ticket statuses.
+    events.addEventListener("completed", () => {
+      handleFinalStatus("completed");
+    });
+
+    events.addEventListener("no_show", () => {
+      handleFinalStatus("no_show");
+    });
+
     setIsLoading(true);
 
     const getTicket = async () => {
       let shouldRefresh = true;
 
       try {
-        const params = new URLSearchParams({
-          queue_code: queueCode,
-          ticket_number: String(ticketNumber),
-        });
-
         const response = await fetch(
           `${apiBaseUrl}/database/customer/get_ticket?${params}`,
           { signal: controller.signal }
@@ -80,13 +121,17 @@ function CustomerQueueStatus() {
         if (!controller.signal.aborted) {
           setTicket(retrievedTicket);
           setError("");
+
           shouldRefresh =
             retrievedTicket.status !== "completed" &&
             retrievedTicket.status !== "no_show";
+
+          if (!shouldRefresh) {
+            events.close();
+          }
         }
       } catch {
         if (!controller.signal.aborted) {
-          // Keep the last successful data while retrying.
           setError(
             "Could not update your ticket. Displayed information may be outdated. Retrying automatically."
           );
@@ -95,7 +140,6 @@ function CustomerQueueStatus() {
         if (!controller.signal.aborted) {
           setIsLoading(false);
 
-          // Completed tickets no longer need Queue updates.
           if (shouldRefresh) {
             timer = setTimeout(getTicket, 5000);
           }
@@ -107,10 +151,8 @@ function CustomerQueueStatus() {
 
     return () => {
       controller.abort();
-
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
+      clearTimeout(timer);
+      events.close();
     };
   }, [apiBaseUrl, queueCode, ticketNumber]);
 
@@ -182,7 +224,9 @@ function CustomerQueueStatus() {
       ? "Your turn"
       : ticket?.status === "attending"
         ? "In service"
-        : "Not available yet",
+        : ticket?.estimated_wait_seconds == null
+          ? "—"
+          : `${Math.ceil(ticket.estimated_wait_seconds / 60)} min`,
   };
 
   // Allows a skipped Customer to return to the Queue.

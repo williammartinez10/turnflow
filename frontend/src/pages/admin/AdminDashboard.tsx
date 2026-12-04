@@ -20,6 +20,8 @@ function AdminDashboard() {
     const [activeQueues, setActiveQueues] = useState(0);
     // Stores the number of active staff members in this admin's organization
     const [activeStaff, setActiveStaff] = useState(0);
+    // Stores the average recorded waiting time in seconds.
+    const [averageWait, setAverageWait] = useState<number | null>(null);
 
     const [invitationCode, setInvitationCode] = useState<string | null>(null);
 
@@ -80,6 +82,19 @@ function AdminDashboard() {
             if (waitingResponse.ok) {
                 const waitingCount = await waitingResponse.json();
                 setPeopleWaiting(waitingCount);
+            }
+
+            // Retrieves the average recorded waiting time for this organization.
+            const averageWaitResponse = await fetch(
+                `${apiBaseUrl}/database/customer/get_average_wait`,
+                {
+                    credentials: "include",
+                }
+            );
+
+            if (averageWaitResponse.ok) {
+                const averageWaitSeconds = await averageWaitResponse.json();
+                setAverageWait(averageWaitSeconds);
             }
         }
 
@@ -167,7 +182,11 @@ function AdminDashboard() {
 
                         <div className="admin-dashboard-item">
                             <strong>Average Wait</strong>
-                            <p>&lt;Count&gt;</p>
+                            <p>
+                                {averageWait === null
+                                    ? "—"
+                                    : `${Math.ceil(averageWait / 60)} min`}
+                            </p>
                         </div>
                     </div> {/* End dashboard statistics */}
 

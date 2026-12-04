@@ -33,10 +33,13 @@ class queueHandler:
     # if queueDAO().check_withcode_queue3(new_queue.queue_code) != None:
     #   raise HTTPException(status_code=401, detail="queue_code in use")
 
-    if not new_queue.organization_name:
-      raise HTTPException(status_code=401, detail="organization_name is required")
-    if not new_queue.time_list:
-      raise HTTPException(status_code=401, detail="initial time_list is required")
+#    if not new_queue.organization_name:
+#      raise HTTPException(status_code=401, detail="organization_name is required")
+#    if not new_queue.time_list:
+#      raise HTTPException(status_code=401, detail="initial time_list is required")
+
+#missing organization_name and time_list definitions in front end
+
 
     # Generate a unique queue code.
     queue_code = self.generate_queue_code()

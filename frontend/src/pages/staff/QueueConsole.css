@@ -1,8 +1,13 @@
+/* ============= Page ============= */
+
 .queue-console-page {
     min-height: 100dvh;
     background: var(--color-neutral);
     color: #303030;
 }
+
+
+/* ============= Main Layout ============= */
 
 .queue-console-main {
     display: flex;
@@ -28,6 +33,9 @@
     font-size: 15px;
     text-align: center;
 }
+
+
+/* ============= Queue Statistics ============= */
 
 .queue-console-grid {
     display: grid;
@@ -65,6 +73,9 @@
     font-weight: 700;
 }
 
+
+/* ============= Current Customer ============= */
+
 .queue-console-current {
     margin-top: 32px;
     padding: 20px;
@@ -81,6 +92,9 @@
     color: #666666;
     font-size: 14px;
 }
+
+
+/* ============= Open Actions Button ============= */
 
 .queue-console-current button {
     width: 100%;
@@ -102,6 +116,9 @@
     outline: 3px solid var(--color-watermelon);
     outline-offset: 3px;
 }
+
+
+/* ============= Mobile Responsive Layout ============= */
 
 @media (max-width: 600px) {
     .queue-console-main {
@@ -126,7 +143,8 @@
     }
 }
 
-/* ===== Ticket Actions Dialog ===== */
+
+/* ============= Ticket Actions Dialog ============= */
 
 .queue-actions-dialog {
     width: 420px;
@@ -148,6 +166,9 @@
     text-align: center;
 }
 
+
+/* ============= Current Ticket Information ============= */
+
 .queue-actions-ticket {
     display: flex;
     flex-direction: column;
@@ -167,6 +188,9 @@
     margin: 0;
     color: #666666;
 }
+
+
+/* ============= Ticket Action Buttons ============= */
 
 .queue-actions-buttons {
     display: flex;
@@ -199,8 +223,9 @@
     cursor: not-allowed;
 }
 
+
+/* ============= Close Actions Button ============= */
+
 .queue-actions-close {
     margin-top: 20px;
 }
-
-/* ===== End Ticket Actions Dialog ===== */

@@ -1,8 +1,15 @@
+// Page-specific styling for the Queue Console.
 import "./QueueConsole.css";
+// Reuses the shared website header.
 import Header from "../../components/Header/Header";
+// Retrieves the Queue identifier from the current route.
 import { useParams } from "react-router-dom";
+// React hooks for data retrieval, dialog access, and interface state.
 import { useEffect, useRef, useState } from "react";
 
+// ===== Data Types =====
+
+// Defines the Queue information returned for the assigned Staff member.
 type AssignedQueue = {
     queue_id: number;
     queue_name: string;
@@ -12,6 +19,7 @@ type AssignedQueue = {
     next_ticket: number | null;
 };
 
+// Defines the ticket information for the Customer assigned to this Staff member.
 type CurrentCustomer = {
     customer_id: number;
     ticket_id: number;
@@ -21,8 +29,12 @@ type CurrentCustomer = {
 };
 
 function QueueConsole() {
+    // Identifies the Queue selected from the Staff Dashboard.
     const { queueId } = useParams();
 
+    // ===== Queue Console State =====
+
+    // Stores the selected Queue and the Staff member's current Customer.
     const [queue, setQueue] = useState<AssignedQueue | null>(null);
     const [currentCustomer, setCurrentCustomer] =
         useState<CurrentCustomer | null>(null);
@@ -32,22 +44,30 @@ function QueueConsole() {
     const [estimatedWait, setEstimatedWait] =
         useState<number | null>(null);
 
+    // Tracks loading and retrieval errors for the current Customer.
     const [currentCustomerLoading, setCurrentCustomerLoading] =
         useState(true);
 
     const [currentCustomerError, setCurrentCustomerError] =
         useState(false);
 
+    // References the ticket actions dialog for opening and closing it.
     const actionsDialog = useRef<HTMLDialogElement>(null);
 
+    // Tracks pending ticket actions to prevent overlapping requests.
     const [callingNext, setCallingNext] = useState(false);
     const [startingService, setStartingService] = useState(false);
     const [completingCustomer, setCompletingCustomer] = useState(false);
     const [markingNoShow, setMarkingNoShow] = useState(false);
     const [skippingCustomer, setSkippingCustomer] = useState(false);
+    // Triggers a fresh retrieval after a ticket action finishes.
     const [refreshKey, setRefreshKey] = useState(0);
 
+    // ===== Queue Retrieval and Automatic Refresh =====
+
+    // Retrieves Queue information when the selected Queue or action state changes.
     useEffect(() => {
+      // Pause automatic retrieval while a ticket action is in progress.
       if (
           callingNext ||
           startingService ||
@@ -61,13 +81,16 @@ function QueueConsole() {
         const apiBaseUrl =
             import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
+        // Allows pending retrieval requests to be canceled during cleanup.
         const controller = new AbortController();
         let timeout: ReturnType<typeof setTimeout>;
 
         setCurrentCustomerLoading(true);
 
+        // Retrieves the selected Queue, current Customer, and waiting-time estimate.
         async function loadQueue() {
             try {
+                // Retrieve only the Queues assigned to the authenticated Staff member.
                 const response = await fetch(
                     `${apiBaseUrl}/database/staff/get_my_assigned_queues`,
                     {
@@ -82,6 +105,7 @@ function QueueConsole() {
 
                 const queues: AssignedQueue[] = await response.json();
 
+                // Match the assigned Queue to the identifier in the route.
                 const selectedQueue = queues.find(
                     (item) => item.queue_id === Number(queueId)
                 );
@@ -89,6 +113,8 @@ function QueueConsole() {
                 if (!selectedQueue) {
                     throw new Error("Queue is not assigned to Staff.");
                 }
+
+                // Retrieve the Customer assigned to this Staff member in the selected Queue.
 
                 const customerResponse = await fetch(
                     `${apiBaseUrl}/database/customer/get_current_customer/${selectedQueue.queue_code}`,
@@ -127,6 +153,7 @@ function QueueConsole() {
                     console.error("Could not retrieve estimated wait.", error);
                 }
 
+                // Update the interface only if the retrieval has not been canceled.
                 if (!controller.signal.aborted) {
                     setQueue(selectedQueue);
                     setCurrentCustomer(customer);
@@ -135,6 +162,7 @@ function QueueConsole() {
                 }
 
             } catch (error) {
+                // Clear stale Queue information if retrieval fails.
                 if (!controller.signal.aborted) {
                     console.error(error);
                     setQueue(null);
@@ -147,6 +175,7 @@ function QueueConsole() {
                 if (!controller.signal.aborted) {
                     setCurrentCustomerLoading(false);
 
+                    // Schedule the next retrieval five seconds after this request finishes.
                     timeout = setTimeout(() => {
                         void loadQueue();
                     }, 5000);
@@ -156,6 +185,7 @@ function QueueConsole() {
 
         void loadQueue();
 
+        // Cancel pending requests and scheduled updates when the effect ends.
         return () => {
             controller.abort();
             clearTimeout(timeout);
@@ -171,6 +201,9 @@ function QueueConsole() {
         skippingCustomer
     ]);
 
+  // ===== Ticket Action Availability =====
+
+  // Enable actions only for valid Queue and ticket states when no request is pending.
   // Determines whether the Staff can call another Customer.
   const canCallNext =
       queue !== null &&
@@ -243,12 +276,14 @@ function QueueConsole() {
       !markingNoShow &&
       !skippingCustomer;
 
+    // ===== Ticket Action Requests =====
     // Calls the next waiting Customer in the Queue.
     async function callNextCustomer() {
         if (!canCallNext || !queue) {
             return;
         }
 
+        // Mark the action as pending while the backend processes the request.
         setCallingNext(true);
 
         const apiBaseUrl =
@@ -271,6 +306,7 @@ function QueueConsole() {
         } catch {
             alert("Unable to communicate with the server.");
         } finally {
+            // Refresh Queue information after the action finishes, even if it fails.
             setCurrentCustomerLoading(true);
             setRefreshKey((previous) => previous + 1);
             setCallingNext(false);
@@ -307,6 +343,7 @@ function QueueConsole() {
             alert("Unable to communicate with the server.");
 
         } finally {
+            // Refresh Queue information after the action finishes, even if it fails.
             setCurrentCustomerLoading(true);
             setRefreshKey((previous) => previous + 1);
             setStartingService(false);
@@ -343,6 +380,7 @@ function QueueConsole() {
             alert("Unable to communicate with the server.");
 
         } finally {
+            // Refresh Queue information after the action finishes, even if it fails.
             setCurrentCustomerLoading(true);
             setRefreshKey((previous) => previous + 1);
             setCompletingCustomer(false);
@@ -379,6 +417,7 @@ function QueueConsole() {
             alert("Unable to communicate with the server.");
 
         } finally {
+            // Refresh Queue information after the action finishes, even if it fails.
             setCurrentCustomerLoading(true);
             setRefreshKey((previous) => previous + 1);
             setMarkingNoShow(false);
@@ -415,12 +454,14 @@ function QueueConsole() {
             alert("Unable to communicate with the server.");
 
         } finally {
+            // Refresh Queue information after the action finishes, even if it fails.
             setCurrentCustomerLoading(true);
             setRefreshKey((previous) => previous + 1);
             setSkippingCustomer(false);
         }
     }
 
+    // ===== Queue Console Interface =====
     return (
         <div className="queue-console-page">
             <Header />
@@ -434,8 +475,12 @@ function QueueConsole() {
                         {queue?.queue_name ?? "Loading Queue..."}
                     </p>
 
+                    {/* ===== Queue Statistics ===== */}
+
+                    {/* Displays current ticket activity and estimated waiting time. */}
                     <div className="queue-console-grid">
 
+                        {/* Displays the ticket currently assigned to this Staff member. */}
                         <div className="queue-console-stat">
                             <span>Now Serving</span>
                             <strong>
@@ -461,6 +506,7 @@ function QueueConsole() {
                             </strong>
                         </div>
 
+                        {/* Displays the estimated wait for a new Customer, rounded up to minutes. */}
                         <div className="queue-console-stat">
                             <span>Estimated Wait</span>
                             <strong>
@@ -472,6 +518,9 @@ function QueueConsole() {
 
                     </div>
 
+                    {/* ===== Current Customer ===== */}
+
+                    {/* Displays the assigned Customer or the current retrieval state. */}
                     <section className="queue-console-current">
                         <strong>Current Customer</strong>
 
@@ -495,6 +544,9 @@ function QueueConsole() {
                             Open Actions
                         </button>
                     </section>
+                    {/* ===== Ticket Actions Dialog ===== */}
+
+                    {/* Provides ticket controls without leaving the Queue Console. */}
                     <dialog
                         ref={actionsDialog}
                         className="queue-actions-dialog"
@@ -502,6 +554,7 @@ function QueueConsole() {
                     >
                         <h2 id="queue-actions-title">Ticket Actions</h2>
 
+                        {/* Displays the current ticket and its service status. */}
                         <div className="queue-actions-ticket">
                             <span>Current Ticket</span>
 
@@ -524,6 +577,7 @@ function QueueConsole() {
                             </p>
                         </div>
 
+                        {/* Action availability depends on the current Queue and ticket state. */}
                         <div className="queue-actions-buttons">
 
                             <button
@@ -554,6 +608,7 @@ function QueueConsole() {
                                     : "Complete Service"}
                             </button>
 
+                            {/* Secondary actions for a called Customer who is not being served. */}
                             <div className="queue-actions-secondary">
                                 <button
                                     type="button"

@@ -1073,7 +1073,7 @@ function Services_Queues() {
                                     <span>
                                       Code: {queue.queueCode}
                                       {queue?.queueCode && (
-                                        <QRCodeCanvas value={`${window.location.origin}/service-information/${queue.queueCode}`} size={128} /> // ########################## QR CODE GENERATOR HERE ##########################
+                                        <QRCodeCanvas value={queue.queueCode} size={128} /> // ########################## QR CODE GENERATOR HERE ##########################
                                       )}
                                     </span>
 

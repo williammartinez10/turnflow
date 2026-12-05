@@ -1,6 +1,7 @@
 import "./Services_Queues.css";
 import Header from "../../components/Header/Header";
 import { useEffect, useState } from "react";
+import { QRCodeCanvas } from "qrcode.react";
 
 // Describes what information every Service object should contain
 type Service = {
@@ -1070,7 +1071,10 @@ function Services_Queues() {
                                     <span>{queue.name}</span>
 
                                     <span>
-                                        Code: {queue.queueCode}
+                                      Code: {queue.queueCode}
+                                      {queue?.queueCode && (
+                                        <QRCodeCanvas value={`${window.location.origin}/service-information/${queue.queueCode}`} size={128} /> // ########################## QR CODE GENERATOR HERE ##########################
+                                      )}
                                     </span>
 
                                     {/* Shows the queue's current status */}

@@ -228,6 +228,7 @@ function CustomerJoinQueue() {
 
           <dialog
             ref={qrDialog}
+            className="qr-scanner-dialog"
             aria-label="Scan a queue QR code"
             onCancel={(event) => {
               event.preventDefault();
@@ -237,9 +238,9 @@ function CustomerJoinQueue() {
             <p>Point your camera at the QR code for your service.</p>
             <video
               ref={qrVideo}
+              className="qr-scanner-preview"
               playsInline
               muted
-              style={{ display: "block", width: "min(75vw, 360px)" }}
             />
             <button type="button" onClick={closeQrScanner}>
               Cancel

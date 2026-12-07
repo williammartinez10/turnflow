@@ -58,51 +58,93 @@ class staffDAO:
       conn.commit()
     return dict(cashe) if cashe is not None else None
 
-  def delete_staff3(self, staff: Staff):
-    with database_cursor(cursor_factory=DictCursor) as (conn, cur):
-      query = """
-      DELETE FROM staff
-      WHERE staff_id = (
-        SELECT staff_id FROM staff
-        WHERE staff_id = %s
-        LIMIT 1
-      )
-      RETURNING staff_id, full_name, email
-      """
-      cur.execute(query, (staff.staff_id,))
-      cashe = cur.fetchone()
-      conn.commit()
+  # Deletes Staff without interrupting ongoing Customer service.
+  def delete_staff3(self, staff: Staff, admin_id: int):
+    with database_cursor(cursor_factory=DictCursor) as (conn, cur), conn:
 
-    if cashe is None:
-      raise HTTPException(status_code=404, detail="staff missing")
+      # Verify ownership and lock the Staff record.
+      cur.execute("""
+          SELECT staff_id
+          FROM staff
+          WHERE staff_id = %s
+            AND admin_id = %s
+          FOR UPDATE
+      """, (staff.staff_id, admin_id))
 
-    # Return the deleted account without its password hash.
-    return dict(cashe)
+      if cur.fetchone() is None:
+        raise HTTPException(
+          status_code=404,
+          detail="Staff not found."
+        )
 
-  def set_active3(self, staff_id: int, active: bool):
-    with database_cursor(cursor_factory=DictCursor) as (conn, cur):
+      # Prevent deletion while the Staff is handling a Customer.
+      cur.execute("""
+          SELECT customer_id
+          FROM customer
+          WHERE staff_id = %s
+            AND status IN ('called', 'attending')
+      """, (staff.staff_id,))
 
-      query = """
-              UPDATE staff
-              SET active = %s
-              WHERE staff_id = %s
-              RETURNING staff_id, active \
-              """
+      if cur.fetchone() is not None:
+        raise HTTPException(
+          status_code=409,
+          detail="Staff cannot be deleted while handling a customer."
+        )
 
-      cur.execute(query, (
-        active,
-        staff_id,
-      ))
+      # Delete the Staff account belonging to this Admin.
+      cur.execute("""
+          DELETE FROM staff
+          WHERE staff_id = %s
+            AND admin_id = %s
+          RETURNING staff_id, full_name, email
+      """, (staff.staff_id, admin_id))
 
       result = cur.fetchone()
 
-      conn.commit()
+    return dict(result)
 
-    if result is None:
-      raise HTTPException(
-        status_code=404,
-        detail="Staff not found."
-      )
+  # Updates Staff availability without interrupting ongoing Customer service.
+  def set_active3(self, staff_id: int, active: bool):
+    with database_cursor(cursor_factory=DictCursor) as (conn, cur), conn:
+
+      # Lock the Staff to prevent conflicts with Call Next.
+      cur.execute("""
+          SELECT staff_id
+          FROM staff
+          WHERE staff_id = %s
+          FOR UPDATE
+      """, (staff_id,))
+
+      if cur.fetchone() is None:
+        raise HTTPException(
+          status_code=404,
+          detail="Staff not found."
+        )
+
+      # Prevent becoming inactive while handling a Customer.
+      if not active:
+        cur.execute("""
+            SELECT customer_id
+            FROM customer
+            WHERE staff_id = %s
+              AND status IN ('called', 'attending')
+        """, (staff_id,))
+
+        if cur.fetchone() is not None:
+          raise HTTPException(
+            status_code=409,
+            detail="Finish handling the current customer before becoming inactive."
+          )
+
+      # Update the Staff member's availability.
+      cur.execute("""
+          UPDATE staff
+          SET active = %s
+          WHERE staff_id = %s
+          RETURNING staff_id, active
+      """, (active, staff_id))
+
+      result = cur.fetchone()
 
     return dict(result)
 

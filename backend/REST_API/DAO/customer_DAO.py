@@ -959,18 +959,27 @@ class customerDAO:
 
   def call_next_customer3(self, queue_code: str, staff_id: int):
       with database_cursor(cursor_factory=DictCursor) as (conn, cur), conn:
-          # Lock the Staff to prevent simultaneous actions.
+          # Lock the Staff and verify their availability.
           cur.execute("""
-              SELECT staff_id
+              SELECT staff_id, active
               FROM staff
               WHERE staff_id = %s
               FOR UPDATE
           """, (staff_id,))
 
-          if cur.fetchone() is None:
+          staff = cur.fetchone()
+
+          if staff is None:
               raise HTTPException(
                   status_code=404,
                   detail="Staff not found."
+              )
+
+          # Prevent inactive Staff from calling Customers.
+          if not staff["active"]:
+              raise HTTPException(
+                  status_code=409,
+                  detail="Staff must be active to call a customer."
               )
 
           # Verify the Staff's Queue assignment.

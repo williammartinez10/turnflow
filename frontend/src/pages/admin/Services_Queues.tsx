@@ -1070,11 +1070,11 @@ function Services_Queues() {
                                     {/* Shows the saved queue name */}
                                     <span>{queue.name}</span>
 
-                                    <span>
-                                      Code: {queue.queueCode}
-                                      {queue?.queueCode && (
-                                        <QRCodeCanvas value={queue.queueCode} size={128} /> // ########################## QR CODE GENERATOR HERE ##########################
-                                      )}
+                                    <span className="queue-code-display">
+                                        <span className="queue-code-text">Code: {queue.queueCode}</span>
+                                        {queue.queueCode && (
+                                            <QRCodeCanvas value={queue.queueCode} size={128} />
+                                        )}
                                     </span>
 
                                     {/* Shows the queue's current status */}

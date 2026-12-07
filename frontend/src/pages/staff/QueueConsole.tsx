@@ -508,7 +508,7 @@ function QueueConsole() {
 
                         {/* Displays the estimated wait for a new Customer, rounded up to minutes. */}
                         <div className="queue-console-stat">
-                            <span>Estimated Wait</span>
+                            <span>Estimated Wait for a New Arrival</span>
                             <strong>
                                 {estimatedWait === null
                                     ? "—"

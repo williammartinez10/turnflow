@@ -121,7 +121,10 @@ class staffHandler:
     if staff.staff_id is None:
       raise HTTPException(status_code=400, detail="staff_id is required")
 
-    result = staffDAO().delete_staff3(staff)
+    result = staffDAO().delete_staff3(
+      staff,
+      account["admin_id"]
+    )
     return {
       "message": "Staff " + result["email"] + " successfully deleted",
       "staff": result

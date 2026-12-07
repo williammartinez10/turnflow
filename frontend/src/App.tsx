@@ -15,6 +15,7 @@ import AdminDashboard from "./pages/admin/AdminDashboard";
 import Services_Queues from "./pages/admin/Services_Queues";
 import RequireAdmin from "./components/RequireAdmin/RequireAdmin";
 import StaffDashboard from "./pages/staff/StaffDashboard";
+import QueueConsole from "./pages/staff/QueueConsole";
 import PageAccessibility from "./components/PageAccessibility/PageAccessibility";
 import StaffAccess from "./pages/admin/StaffAccess";
 
@@ -42,9 +43,10 @@ function App() {
           <Route path="/admin/StaffAccess" element={<StaffAccess />} />
         </Route>
 
-        {/* Check the Staff session before displaying this page. */}
+        {/* Check the Staff session before displaying these pages. */}
         <Route element={<RequireAdmin key="staff" requiredRole="staff" />}>
           <Route path="/staff/StaffDashboard" element={<StaffDashboard />} />
+          <Route path="/staff/queue-console/:queueId" element={<QueueConsole />} />
         </Route>
 
         {import.meta.env.DEV && (

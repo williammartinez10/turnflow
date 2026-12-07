@@ -22,6 +22,7 @@ query = """
 DROP TABLE IF EXISTS customer CASCADE;
 DROP TABLE IF EXISTS next_customer CASCADE;
 DROP TABLE IF EXISTS staff_queue_assignment CASCADE;
+DROP TABLE IF EXISTS queue_history CASCADE;
 DROP TABLE IF EXISTS queue CASCADE;
 DROP TABLE IF EXISTS staff_privilege CASCADE;
 DROP TABLE IF EXISTS staff CASCADE;
@@ -63,6 +64,13 @@ last_ticket_number INTEGER NOT NULL DEFAULT 0,
 service_duration_history DOUBLE PRECISION[] NOT NULL DEFAULT ARRAY[]::DOUBLE PRECISION[]
 );
 
+CREATE TABLE queue_history (
+    history_id SERIAL PRIMARY KEY,
+    queue_id INTEGER NOT NULL REFERENCES queue(queue_id) ON DELETE CASCADE,
+    waiting_time INTERVAL NOT NULL,
+    service_time INTERVAL
+);
+
 CREATE TABLE customer(
 customer_id serial PRIMARY KEY,
 ticket_id integer,
@@ -71,7 +79,13 @@ queue_id integer,
 FOREIGN KEY (queue_id) REFERENCES queue(queue_id) ON DELETE CASCADE,
 
 time TIMESTAMPTZ,
+staff_id INTEGER,
+waiting_time INTERVAL NOT NULL DEFAULT INTERVAL '0 seconds',
+service_time INTERVAL,
+waiting_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 called_time TIMESTAMPTZ,
+service_started_at TIMESTAMPTZ,
+return_token_hash TEXT,
 approaching_sms_claimed_at TIMESTAMPTZ,
 completed_time TIMESTAMPTZ,
 
@@ -89,7 +103,7 @@ time TIMESTAMPTZ
 -- Allow only one active ticket per phone number in each queue.
 CREATE UNIQUE INDEX customer_unique_active_phone_per_queue
 ON customer (queue_id, phone_number)
-WHERE status IN ('waiting', 'called', 'skipped');
+WHERE status IN ('waiting', 'called', 'attending', 'skipped');
 
 CREATE TABLE staff_privilege(
 staff_priv_id serial PRIMARY KEY,
@@ -117,6 +131,16 @@ ON DELETE CASCADE,
 
 PRIMARY KEY (staff_id, queue_id)
 );
+
+ALTER TABLE customer
+ADD CONSTRAINT customer_staff_id_fkey
+FOREIGN KEY (staff_id) REFERENCES staff(staff_id)
+ON DELETE SET NULL;
+
+CREATE UNIQUE INDEX customer_unique_busy_per_staff
+ON customer (staff_id)
+WHERE status IN ('called', 'attending')
+  AND staff_id IS NOT NULL;
 """
 cur.execute(query)
 conn.commit()

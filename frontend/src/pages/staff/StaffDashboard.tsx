@@ -3,6 +3,7 @@ import "./StaffDashboard.css";
 
 // Reuses the shared website header
 import Header from "../../components/Header/Header";
+import { Link } from "react-router-dom";
 
 type AssignedQueue = {
     queue_id: number;
@@ -11,7 +12,6 @@ type AssignedQueue = {
     active: boolean;
     waiting_count: number;
 };
-
 
 import { useEffect, useState } from "react";
 
@@ -90,8 +90,6 @@ function StaffDashboard() {
         );
     }
 
-
-
     return (
         <div className="staff-dashboard-page">
             <Header />
@@ -115,7 +113,6 @@ function StaffDashboard() {
                             {organizationName}
                         </p>
                     </section>
-
 
                     <section className="staff-status-section">
                         <h2>Status</h2>
@@ -144,13 +141,14 @@ function StaffDashboard() {
                                 </p>
                             ) : (
                                 assignedQueues.map((queue) => (
-                                    <div
+                                    <Link
+                                        to={`/staff/queue-console/${queue.queue_id}`}
                                         className="staff-assigned-row"
                                         key={queue.queue_id}
                                     >
                                         <span>{queue.queue_name}</span>
                                         <span>{queue.waiting_count} waiting</span>
-                                    </div>
+                                    </Link>
                                 ))
                             )}
                         </div>

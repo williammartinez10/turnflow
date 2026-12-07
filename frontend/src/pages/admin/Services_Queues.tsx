@@ -363,8 +363,10 @@ function Services_Queues() {
         );
 
         if (!response.ok) {
+            const error = await response.text();
             setStatusMessage("Could not create queue.");
-            console.error("Could not create queue.");
+            console.error("Could not create queue:", error);
+            alert(`Could not create queue: ${error}`);
             return;
         }
 

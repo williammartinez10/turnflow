@@ -169,71 +169,81 @@ class serviceDAO:
             admin_id: int,
             make_active: bool
     ):
-        with database_cursor(cursor_factory=DictCursor) as (conn, cur):
+        with database_cursor(cursor_factory=DictCursor) as (conn, cur), conn:
+            # Update the Service owned by this Admin.
+            cur.execute("""
+                UPDATE service
+                SET active = %s
+                WHERE service_id = %s
+                  AND admin_id = %s
+                RETURNING *
+            """, (
+                make_active,
+                service_id,
+                admin_id
+            ))
 
-          cur.execute(
-              """
-              UPDATE service
-              SET active = %s
-              WHERE service_id = %s
-                AND admin_id = %s
-              RETURNING *
-              """,
-              (
-                  make_active,
-                  service_id,
-                  admin_id
-              )
-          )
+            cashe = cur.fetchone()
 
-          cashe = cur.fetchone()
+            if cashe is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Service not found."
+                )
 
-          # When disabling the service, its queues must stop accepting new joins.
-          if cashe is not None and make_active is False:
+            if not make_active:
 
-              # Queues with active tickets enter Pending Disable.
-              cur.execute(
-                  """
-                  UPDATE queue
-                  SET pending_disable = TRUE
-                  WHERE service_id = %s
-                    AND admin_id = %s
-                    AND EXISTS (
-                      SELECT 1
-                      FROM customer
-                      WHERE customer.queue_id = queue.queue_id
-                        AND customer.status IN ('waiting', 'called', 'skipped')
-                  )
-                  """,
-                  (service_id, admin_id)
-              )
+                # Lock all Queues belonging to this Service.
+                cur.execute("""
+                    SELECT queue_id
+                    FROM queue
+                    WHERE service_id = %s
+                      AND admin_id = %s
+                    ORDER BY queue_id
+                    FOR UPDATE
+                """, (service_id, admin_id))
 
-              # Queues without active tickets disable immediately.
-              cur.execute(
-                  """
-                  UPDATE queue
-                  SET
-                      active = FALSE,
-                      pending_disable = FALSE
-                  WHERE service_id = %s
-                    AND admin_id = %s
-                    AND NOT EXISTS (
-                      SELECT 1
-                      FROM customer
-                      WHERE customer.queue_id = queue.queue_id
-                        AND customer.status IN ('waiting', 'called', 'skipped')
-                  )
-                  """,
-                  (service_id, admin_id)
-              )
+                queues = cur.fetchall()
 
-          conn.commit()
+                for queue in queues:
+                    queue_id = queue["queue_id"]
 
-        if cashe is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Service not found."
-            )
+                    # Cancel skipped tickets and invalidate tokens.
+                    cur.execute("""
+                        UPDATE customer
+                        SET status = 'no_show',
+                            return_token_hash = NULL
+                        WHERE queue_id = %s
+                          AND status = 'skipped'
+                    """, (queue_id,))
+
+                    # Check for remaining eligible Customers.
+                    cur.execute("""
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM customer
+                            WHERE queue_id = %s
+                              AND status IN (
+                                  'waiting',
+                                  'called',
+                                  'attending'
+                              )
+                        )
+                    """, (queue_id,))
+
+                    has_active_tickets = cur.fetchone()[0]
+
+                    # Disable immediately or allow service to finish.
+                    cur.execute("""
+                        UPDATE queue
+                        SET active = %s,
+                            pending_disable = %s
+                        WHERE queue_id = %s
+                    """, (
+                        has_active_tickets,
+                        has_active_tickets,
+                        queue_id
+                    ))
 
         return Service(**cashe)
 

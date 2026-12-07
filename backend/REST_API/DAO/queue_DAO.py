@@ -22,7 +22,6 @@ class Queue(BaseModel):
 
     admin_id: Optional[int] = None
     organization_name: Optional[str] = None
-    organization_name: Optional[str] = None
     time_list: Optional[list[datetime.timedelta]] = None
 
 class queueDAO:
@@ -33,10 +32,11 @@ class queueDAO:
 
         cur.execute(
             """
-            SELECT active
+            SELECT service.active, admin.organization_name
             FROM service
-            WHERE service_id = %s
-              AND admin_id = %s
+            JOIN admin ON service.admin_id = admin.admin_id
+            WHERE service.service_id = %s
+              AND service.admin_id = %s
             """,
             (
                 new_queue.service_id,
@@ -61,6 +61,7 @@ class queueDAO:
                 detail="An active queue cannot be created under a disabled service."
             )
 
+        new_queue.organization_name = service["organization_name"]
         query = """
         INSERT INTO queue
         (queue_code, queue_name, prefix, description, service_id, active, admin_id, organization_name, time_list)
@@ -335,10 +336,7 @@ class queueDAO:
           cur.execute(
           """
           DELETE FROM next_customer
-          WHERE next_customer_id = (
-            SELECT next_customer_id FROM next_customer
-            WHERE queue_id = %s
-          )
+          WHERE queue_id = %s
           """, (current_queue["queue_id"],)
           )
           cur.execute(
@@ -390,117 +388,92 @@ class queueDAO:
         admin_id: int,
         make_active: bool
     ):
-    with database_cursor(cursor_factory=DictCursor) as (conn, cur):
+    with database_cursor(cursor_factory=DictCursor) as (conn, cur), conn:
+      # Retrieve and lock the Queue.
+      cur.execute("""
+          SELECT queue_id, service_id
+          FROM queue
+          WHERE queue_code = %s
+            AND admin_id = %s
+          FOR UPDATE
+      """, (queue_code, admin_id))
 
-      # Reactivating a queue is immediate, but only if its Service is Active.
+      queue = cur.fetchone()
+
+      if queue is None:
+          raise HTTPException(
+              status_code=404,
+              detail="Queue not found."
+          )
+
+      queue_id = queue["queue_id"]
+
       if make_active:
 
-          # Check whether the Queue's Service is Active.
-          cur.execute(
-              """
-              SELECT service.active
-              FROM queue
-                       JOIN service
-                            ON queue.service_id = service.service_id
-              WHERE queue.queue_code = %s
-                AND queue.admin_id = %s
-              """,
-              (queue_code, admin_id)
-          )
+          # Verify that the Queue's Service is Active.
+          cur.execute("""
+              SELECT active
+              FROM service
+              WHERE service_id = %s
+          """, (queue["service_id"],))
 
           service_status = cur.fetchone()
 
-          if service_status is None:
-
-              raise HTTPException(
-                  status_code=404,
-                  detail="Queue not found."
-              )
-
-          if service_status["active"] is False:
-
+          if service_status is None or not service_status["active"]:
               raise HTTPException(
                   status_code=409,
                   detail="Queue cannot be activated while its service is disabled."
               )
 
-          # Service is Active, so the Queue can be activated.
-          cur.execute(
-              """
-              UPDATE queue
-              SET
-                  active = TRUE,
-                  pending_disable = FALSE
-              WHERE queue_code = %s
-                AND admin_id = %s
-              RETURNING *
-              """,
-              (queue_code, admin_id)
-          )
+          active = True
+          pending_disable = False
 
       else:
 
-          # Check whether this specific Queue still has active tickets.
-          cur.execute(
-              """
+          # Cancel skipped tickets and invalidate return tokens.
+          cur.execute("""
+              UPDATE customer
+              SET status = 'no_show',
+                  return_token_hash = NULL
+              WHERE queue_id = %s
+                AND status = 'skipped'
+          """, (queue_id,))
+
+          # Check for remaining eligible Customers.
+          cur.execute("""
               SELECT EXISTS (
                   SELECT 1
                   FROM customer
-                           JOIN queue
-                                ON customer.queue_id = queue.queue_id
-                  WHERE queue.queue_code = %s
-                    AND queue.admin_id = %s
-                    AND customer.status IN ('waiting', 'called', 'skipped')
+                  WHERE queue_id = %s
+                    AND status IN (
+                        'waiting', 'called', 'attending'
+                    )
               )
-              """,
-              (queue_code, admin_id)
-          )
+          """, (queue_id,))
 
           has_active_tickets = cur.fetchone()[0]
 
-          if has_active_tickets:
+          active = has_active_tickets
+          pending_disable = has_active_tickets
 
-              # Stop accepting new customers, but let current tickets finish.
-              cur.execute(
-                  """
-                  UPDATE queue
-                  SET pending_disable = TRUE
-                  WHERE queue_code = %s
-                    AND admin_id = %s
-                  RETURNING *
-                  """,
-                  (queue_code, admin_id)
-              )
-
-          else:
-
-              # Nobody depends on the Queue, so disable immediately.
-              cur.execute(
-                  """
-                  UPDATE queue
-                  SET
-                      active = FALSE,
-                      pending_disable = FALSE
-                  WHERE queue_code = %s
-                    AND admin_id = %s
-                  RETURNING *
-                  """,
-                  (queue_code, admin_id)
-              )
+      # Apply the Queue's resulting status.
+      cur.execute("""
+          UPDATE queue
+          SET active = %s,
+              pending_disable = %s
+          WHERE queue_id = %s
+          RETURNING *
+      """, (
+          active,
+          pending_disable,
+          queue_id
+      ))
 
       cashe = cur.fetchone()
 
-      conn.commit()
-
-    if cashe is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Queue not found."
-        )
-
     return Queue(**cashe)
 
-  def update_wait_time(self, new_wait_time: datetime.datetime, queue_code: str):
+  def update_wait_time(self, new_wait_time: datetime.timedelta, queue_code: str):
       
       with database_cursor(cursor_factory=DictCursor) as (conn, cur):
         query = """

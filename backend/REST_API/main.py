@@ -12,6 +12,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from backend.REST_API.ticket_status import subscribe, unsubscribe
 
 # Imports the handlers and data models used by the API routes.
 
@@ -270,6 +272,152 @@ async def add_customer1(
 async def get_ticket1(queue_code: str, ticket_number: int):
     return customerHandler().get_ticket2(queue_code, ticket_number)
 
+@app.get("/database/customer/get_queue_estimate")
+def get_queue_estimate1(queue_code: str):
+    return customerHandler().get_queue_estimate2(queue_code)
+
+
+@app.get("/database/customer/get_current_customer/{queue_code}")
+async def get_current_customer1(queue_code: str, request: Request):
+    return customerHandler().get_current_customer2(
+        queue_code,
+        request.session.get("account")
+    )
+
+
+@app.get("/database/customer/ticket_events")
+async def ticket_events(queue_code: str, ticket_number: int):
+
+    async def event_stream():
+        event = subscribe(queue_code, ticket_number)
+
+        try:
+            # Establish the connection with the Customer page.
+            yield ": connected\n\n"
+
+            while True:
+                try:
+                    status = await asyncio.wait_for(event.get(), timeout=15)
+
+                    # Notify the Customer of their final ticket status.
+                    yield f'event: {status}\ndata: {{"status":"{status}"}}\n\n'
+                    break
+
+                except asyncio.TimeoutError:
+                    # Keep the connection alive while waiting.
+                    yield ": heartbeat\n\n"
+
+        finally:
+            # Remove the listener when the connection closes.
+            unsubscribe(queue_code, ticket_number, event)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"}
+    )
+
+
+@app.get("/database/customer/get_average_wait")
+def get_average_wait1(request: Request):
+    return customerHandler().get_average_wait2(
+        request.session.get("account")
+    )
+
+
+@app.get("/database/staff/count_active")
+def count_active_staff1(request: Request):
+    return staffHandler().count_active_staff2(
+        request.session.get("account")
+    )
+
+
+@app.put("/database/customer/start_service/{queue_code}/{ticket_id}")
+async def start_service1(
+    queue_code: str,
+    ticket_id: int,
+    request: Request
+):
+    return customerHandler().start_service2(
+        queue_code,
+        ticket_id,
+        request.session.get("account")
+    )
+
+
+@app.put("/database/customer/complete_customer/{queue_code}/{ticket_id}")
+async def complete_customer1(
+    queue_code: str,
+    ticket_id: int,
+    request: Request
+):
+    return customerHandler().complete_customer2(
+        queue_code,
+        ticket_id,
+        request.session.get("account")
+    )
+
+
+@app.put("/database/customer/no_show/{queue_code}/{ticket_id}")
+async def no_show_customer1(
+    queue_code: str,
+    ticket_id: int,
+    request: Request
+):
+    return customerHandler().no_show_customer2(
+        queue_code,
+        ticket_id,
+        request.session.get("account")
+    )
+
+
+@app.put("/database/customer/skip_customer/{queue_code}/{ticket_id}")
+async def skip_customer1(
+    queue_code: str,
+    ticket_id: int,
+    request: Request,
+    background_tasks: BackgroundTasks
+):
+    customer, return_token = customerHandler().skip_customer2(
+        queue_code,
+        ticket_id,
+        request.session.get("account")
+    )
+
+    background_tasks.add_task(
+        send_sms,
+        customer.phone_number,
+        "TurnFlow: Your ticket has been temporarily skipped.\n\n"
+        f"Ticket: #{customer.ticket_id}\n"
+        f"Queue code: {customer.queue_code}\n\n"
+        "When you are ready, return to your queue through "
+        "the TurnFlow website using this return token:\n\n"
+        f"{return_token}\n\n"
+        "Do not share this token."
+    )
+
+    return customer
+
+
+@app.put("/database/customer/return_to_queue/{queue_code}/{ticket_id}")
+async def return_customer1(
+    queue_code: str,
+    ticket_id: int,
+    return_token: str = Body(..., embed=True)
+):
+    customer = customerHandler().return_customer2(
+        queue_code,
+        ticket_id,
+        return_token
+    )
+
+    return {
+        "ticket_number": customer.ticket_id,
+        "queue_code": customer.queue_code,
+        "status": customer.status
+    }
+
+
 # Gets the customers currently associated with a specific queue.
 @app.get("/database/customer/get_queue_{queue_code}")
 async def list_customers1(queue_code: str, request: Request, status_code=201):
@@ -293,6 +441,11 @@ async def call_customer(
         request.session.get("account")
     )
 
+    _schedule_turn_sms(customer, background_tasks)
+    return customer
+
+
+def _schedule_turn_sms(customer: Customer, background_tasks: BackgroundTasks):
     # Retrieve organization and service info after the Customer is called.
     # A lookup failure must not undo the successful Queue operation.
     try:
@@ -318,8 +471,6 @@ async def call_customer(
         "Please proceed to the service counter."
     )
 
-    return customer
-
 
 @app.get("/database/customer/get_time_remaning")
 async def get_time_remaning1(
@@ -332,10 +483,19 @@ async def get_time_remaning1(
 @app.delete("/database/customer/pop_customer_from_{queue_code}")
 async def pop_customer(
     queue_code: str,
-    ticket_id: int,
     request: Request,
+    background_tasks: BackgroundTasks,
+    ticket_id: int | None = None,
 ):
     account = request.session.get("account")
+
+    # The staff console omits ticket_id when calling the next customer.
+    if ticket_id is None:
+        customer = customerHandler().call_next_customer2(queue_code, account)
+        _schedule_turn_sms(customer, background_tasks)
+        return customer
+
+    # Existing clients send ticket_id to finish the old-style called ticket.
 
     if account is None:
         raise HTTPException(status_code=401, detail="Not logged in.")

@@ -18,6 +18,10 @@ function AdminDashboard() {
     const [peopleWaiting, setPeopleWaiting] = useState(0);
     // Stores the number of active queues owned by the logged-in admin
     const [activeQueues, setActiveQueues] = useState(0);
+    // Stores the number of active staff members in this admin's organization
+    const [activeStaff, setActiveStaff] = useState(0);
+    // Stores the average recorded waiting time in seconds.
+    const [averageWait, setAverageWait] = useState<number | null>(null);
 
     const [invitationCode, setInvitationCode] = useState<string | null>(null);
     const [statusMessage, setStatusMessage] = useState("");
@@ -48,6 +52,19 @@ function AdminDashboard() {
                 }
             );
 
+            // Gets the number of active staff members in this admin's organization
+            const activeStaffResponse = await fetch(
+                `${apiBaseUrl}/database/staff/count_active`,
+                {
+                    credentials: "include",
+                }
+            );
+
+            if (activeStaffResponse.ok) {
+                const activeStaffCount = await activeStaffResponse.json();
+                setActiveStaff(activeStaffCount);
+            }
+
             if (activeQueuesResponse.ok) {
                 const activeQueueCount = await activeQueuesResponse.json();
                 setActiveQueues(activeQueueCount);
@@ -66,6 +83,19 @@ function AdminDashboard() {
             if (waitingResponse.ok) {
                 const waitingCount = await waitingResponse.json();
                 setPeopleWaiting(waitingCount);
+            }
+
+            // Retrieves the average recorded waiting time for this organization.
+            const averageWaitResponse = await fetch(
+                `${apiBaseUrl}/database/customer/get_average_wait`,
+                {
+                    credentials: "include",
+                }
+            );
+
+            if (averageWaitResponse.ok) {
+                const averageWaitSeconds = await averageWaitResponse.json();
+                setAverageWait(averageWaitSeconds);
             }
         }
 
@@ -150,18 +180,22 @@ function AdminDashboard() {
                         </div>
 
                         <div className="admin-dashboard-item">
-                            <strong>People Waiting</strong>
+                            <strong>Open Tickets</strong>
                             <p>{peopleWaiting}</p>
                         </div>
 
                         <div className="admin-dashboard-item">
                             <strong>Active Staff</strong>
-                            <p>&lt;Count&gt;</p>
+                            <p>{activeStaff}</p>
                         </div>
 
                         <div className="admin-dashboard-item">
                             <strong>Average Wait</strong>
-                            <p>&lt;Count&gt;</p>
+                            <p>
+                                {averageWait === null
+                                    ? "—"
+                                    : `${Math.ceil(averageWait / 60)} min`}
+                            </p>
                         </div>
                     </div> {/* End dashboard statistics */}
 

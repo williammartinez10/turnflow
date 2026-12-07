@@ -170,43 +170,69 @@ class staffDAO:
           queue_id: int,
           admin_id: int
   ):
-    with database_cursor(cursor_factory=DictCursor) as (conn, cur):
+    with database_cursor(cursor_factory=DictCursor) as (conn, cur), conn:
+      # Lock the Staff to prevent conflicts with Call Next.
+      cur.execute("""
+          SELECT staff_id
+          FROM staff
+          WHERE staff_id = %s
+            AND admin_id = %s
+          FOR UPDATE
+      """, (staff_id, admin_id))
 
-      query = """
-              DELETE FROM staff_queue_assignment
-              WHERE staff_id = %s
-                AND queue_id = %s
-                AND staff_id IN (
-                SELECT staff_id
-                FROM staff
-                WHERE admin_id = %s
-              )
-                AND queue_id IN (
-                SELECT queue_id
-                FROM queue
-                WHERE admin_id = %s
-              )
-              RETURNING staff_id, queue_id \
-              """
+      if cur.fetchone() is None:
+        raise HTTPException(
+          status_code=404,
+          detail="Staff not found."
+        )
 
-      cur.execute(query, (
-        staff_id,
-        queue_id,
-        admin_id,
-        admin_id,
-      ))
+      # Verify that the Queue assignment belongs to this Admin.
+      cur.execute("""
+          SELECT staff_queue_assignment.staff_id
+          FROM staff_queue_assignment
+          JOIN queue USING (queue_id)
+          WHERE staff_id = %s
+            AND queue_id = %s
+            AND queue.admin_id = %s
+      """, (staff_id, queue_id, admin_id))
+
+      if cur.fetchone() is None:
+        raise HTTPException(
+          status_code=404,
+          detail="Assignment not found."
+        )
+
+      # Prevent removing a Queue while the Staff is handling a Customer.
+      cur.execute("""
+          SELECT customer_id
+          FROM customer
+          WHERE staff_id = %s
+            AND queue_id = %s
+            AND status IN ('called', 'attending')
+      """, (staff_id, queue_id))
+
+      if cur.fetchone() is not None:
+        raise HTTPException(
+          status_code=409,
+          detail="Staff is currently serving a customer in this queue."
+        )
+
+      cur.execute("""
+          DELETE FROM staff_queue_assignment
+          WHERE staff_id = %s
+            AND queue_id = %s
+          RETURNING staff_id, queue_id
+      """, (staff_id, queue_id))
 
       result = cur.fetchone()
 
-      conn.commit()
+      if result is None:
+        raise HTTPException(
+          status_code=404,
+          detail="Assignment not found."
+        )
 
-    if result is None:
-      raise HTTPException(
-        status_code=404,
-        detail="Assignment not found."
-      )
-
-    return dict(result)
+      return dict(result)
 
   def get_assigned_queues3(
           self,
@@ -226,7 +252,15 @@ class staffDAO:
                   FROM customer
                   WHERE customer.queue_id = queue.queue_id
                     AND customer.status = 'waiting'
-                ) AS waiting_count
+                ) AS waiting_count,
+                (
+                  SELECT customer.ticket_id
+                  FROM customer
+                  WHERE customer.queue_id = queue.queue_id
+                    AND customer.status = 'waiting'
+                  ORDER BY customer.ticket_id, customer.customer_id
+                  LIMIT 1
+                ) AS next_ticket
               FROM staff_queue_assignment
                      JOIN queue
                           ON staff_queue_assignment.queue_id = queue.queue_id
@@ -269,3 +303,13 @@ class staffDAO:
       if result is None:
         raise HTTPException(status_code=409, detail="Account changed. Retry the update.")
       return dict(result)
+
+  def count_active_staff3(self, admin_id: int):
+    with database_cursor() as (_, cur):
+      cur.execute("""
+        SELECT COUNT(*)
+        FROM staff
+        WHERE admin_id = %s
+          AND active = TRUE
+      """, (admin_id,))
+      return cur.fetchone()[0]

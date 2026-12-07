@@ -272,6 +272,18 @@
     background: #fff1f1;
 }
 
+.queues-row .queue-code-display {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    text-align: center;
+}
+
+.queues-row .queue-code-display > .queue-code-text {
+    color: var(--color-carbon);
+    font-weight: 500;
+}
+
 
 /* ============= Animation ============= */
 
@@ -351,15 +363,4 @@
         flex: 1;
     }
 
-    .queues-row .queue-code-display {
-        display: grid;
-        justify-items: center;
-        gap: 8px;
-        text-align: center;
-    }
-
-    .queues-row .queue-code-display > .queue-code-text {
-        color: var(--color-carbon);
-        font-weight: 500;
-    }
 }

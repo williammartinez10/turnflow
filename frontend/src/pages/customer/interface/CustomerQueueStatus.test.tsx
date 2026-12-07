@@ -120,8 +120,8 @@ describe("CustomerQueueStatus", () => {
   it.each([
     ["called", "It's Your Turn"],
     ["completed", "Service completed"],
-    ["skipped", "Skipped"],
-    ["no_show", "No Show"],
+    ["skipped", "Ticket Skipped"],
+    ["no_show", "Ticket Canceled"],
     ["unknown", "Status Unavailable"],
   ])("displays the %s ticket status", async (status, title) => {
     vi.stubGlobal(
@@ -188,6 +188,11 @@ describe("CustomerQueueStatus", () => {
       expect(screen.getByText("0")).toBeInTheDocument();
       expect(screen.getByText("Your turn")).toBeInTheDocument();
       expect(screen.getByText("Not serving yet")).toBeInTheDocument();
+    } else if (status === "no_show") {
+      expect(screen.queryByText("Your Position")).not.toBeInTheDocument();
+      expect(screen.queryByText("Estimated Wait")).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Find Another Ticket" }))
+        .toHaveAttribute("href", "/find-ticket");
     } else {
       expect(screen.getAllByText("Not applicable")).toHaveLength(3);
       expect(screen.getByText("Not serving yet")).toBeInTheDocument();

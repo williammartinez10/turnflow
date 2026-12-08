@@ -1,9 +1,15 @@
+// Page-specific styling for the Services & Queues page.
 import "./Services_Queues.css";
+// Reuses the shared website header.
 import Header from "../../components/Header/Header";
+// React hooks for component state and effects.
 import { useEffect, useState } from "react";
+// Renders QR codes that link to Customer registration information.
 import { QRCodeCanvas } from "qrcode.react";
 
-// Describes what information every Service object should contain
+// ===== Data Types =====
+
+// Defines the Service information used by the management interface.
 type Service = {
     serviceId: number;
     name: string;
@@ -13,6 +19,7 @@ type Service = {
     currentWait: number;
 };
 
+// Defines the Queue information used by the management interface.
 type Queue = {
     name: string;
     queueCode: string;
@@ -28,7 +35,10 @@ type Queue = {
 };
 
 function Services_Queues() {
-    // Stores the service list and temporary values used when creating or editing a service
+
+    // ===== Services & Queues State =====
+
+    // Stores the Service list and temporary values for creation and editing.
     const [showNewService, setShowNewService] = useState(false);
     const [newServiceName, setNewServiceName] = useState("");
     const [newServiceDescription, setNewServiceDescription] = useState("");
@@ -38,7 +48,7 @@ function Services_Queues() {
     const [editDuration, setEditDuration] = useState(0);
     const [editDescription, setEditDescription] = useState("");
 
-    // Stores the queue list and temporary values used when creating or editing a queue
+    // Stores the Queue list and temporary values for Queue creation.
     const [showNewQueue, setShowNewQueue] = useState(false);
     const [newQueueName, setNewQueueName] = useState("");
     const [newQueuePrefix, setNewQueuePrefix] = useState("");
@@ -47,6 +57,7 @@ function Services_Queues() {
     const [newQueueActive, setNewQueueActive] = useState(true);
     const [queues, setQueues] = useState<Queue[]>([]);
 
+    // Stores temporary values for the selected Queue during editing.
     const [editingQueueIndex, setEditingQueueIndex] = useState<number | null>(null);
     const [editQueueName, setEditQueueName] = useState("");
     const [editQueuePrefix, setEditQueuePrefix] = useState("");
@@ -54,8 +65,17 @@ function Services_Queues() {
     const [editQueueServiceId, setEditQueueServiceId] = useState<number | null>(null);
 
 
+    // Stores operation feedback for the screen reader status region.
     const [statusMessage, setStatusMessage] = useState("");
 
+    // Stores the live waiting-time estimates for individual Queues.
+    const [queueEstimates, setQueueEstimates] =
+        useState<Record<string, number | null>>({});
+
+
+    // ===== Edit Form Focus Management =====
+
+    // Focuses the first editable Service field and restores focus when editing ends.
     useEffect(() => {
         if (editingIndex === null) return;
 
@@ -69,6 +89,7 @@ function Services_Queues() {
         };
     }, [editingIndex]);
 
+    // Focuses the first editable Queue field and restores focus when editing ends.
     useEffect(() => {
         if (editingQueueIndex === null) return;
 
@@ -82,7 +103,9 @@ function Services_Queues() {
         };
     }, [editingQueueIndex]);
 
-    // Loads queues already saved in the database.
+    // ===== Data Retrieval and Automatic Refresh =====
+
+    // Retrieves saved Queues belonging to the authenticated Admin.
     async function loadQueues() {
         const apiBaseUrl =
             import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
@@ -100,6 +123,7 @@ function Services_Queues() {
 
         const savedQueues = await response.json();
 
+        // Maps backend field names to the local Queue structure.
         setQueues(
             savedQueues.map((queue: {
                 queue_code: string;
@@ -119,13 +143,14 @@ function Services_Queues() {
                 serviceName: queue.service_name ?? "",
                 active: queue.active,
                 pendingDisable: queue.pending_disable,
+                // Waiting statistics are currently initialized to zero.
                 currentWait: 0,
                 peopleWaiting: 0,
             }))
         );
     }
 
-    // Loads queues when the page first opens.
+    // Retrieves Queues on page load and every five seconds to reflect status changes.
     useEffect(() => {
         void loadQueues();
 
@@ -136,7 +161,89 @@ function Services_Queues() {
         return () => clearInterval(interval);
     }, []);
 
-    // Loads services already saved in the database when the page opens.
+    // Retrieves live estimates whenever the Queue list is refreshed.
+    useEffect(() => {
+        const controller = new AbortController();
+
+        const apiBaseUrl =
+            import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+
+        async function loadQueueEstimates() {
+            const activeQueues = queues.filter(
+                (queue) => queue.active && !queue.pendingDisable
+            );
+
+            const estimates = await Promise.all(
+                activeQueues.map(async (queue) => {
+                    try {
+                        const response = await fetch(
+                            `${apiBaseUrl}/database/customer/get_queue_estimate?queue_code=${encodeURIComponent(queue.queueCode)}`,
+                            {
+                                credentials: "include",
+                                signal: controller.signal,
+                            }
+                        );
+
+                        if (!response.ok) {
+                            return [queue.queueCode, null] as const;
+                        }
+
+                        const data = await response.json();
+
+                        return [
+                            queue.queueCode,
+                            data.estimated_wait_seconds ?? null
+                        ] as const;
+
+                    } catch {
+                        return [queue.queueCode, null] as const;
+                    }
+                })
+            );
+
+            if (!controller.signal.aborted) {
+                setQueueEstimates(Object.fromEntries(estimates));
+            }
+        }
+
+        void loadQueueEstimates();
+
+        return () => controller.abort();
+    }, [queues]);
+
+    // Calculates the average available estimate across a Service's active Queues.
+    function getServiceWait(service: Service): string {
+        if (!service.active) {
+            return "Unavailable";
+        }
+
+        const estimates = queues
+            .filter(
+                (queue) =>
+                    queue.serviceId === service.serviceId &&
+                    queue.active &&
+                    !queue.pendingDisable
+            )
+            .map((queue) => queueEstimates[queue.queueCode])
+            .filter(
+                (estimate): estimate is number =>
+                    typeof estimate === "number" &&
+                    Number.isFinite(estimate) &&
+                    estimate >= 0
+            );
+
+        if (estimates.length === 0) {
+            return "Unavailable";
+        }
+
+        const average =
+            estimates.reduce((sum, estimate) => sum + estimate, 0) /
+            estimates.length;
+
+        return `${Math.ceil(average / 60)} min`;
+    }
+
+    // Retrieves saved Services when the page first opens.
     useEffect(() => {
         const apiBaseUrl =
             import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
@@ -155,6 +262,7 @@ function Services_Queues() {
 
             const savedServices = await response.json();
 
+            // Maps saved Services to the local interface structure.
             setServices(
                 savedServices.map((service: {
                     service_id: number;
@@ -168,6 +276,7 @@ function Services_Queues() {
                     description: service.description ?? "",
                     active: service.active,
                     estimatedDuration: service.estimated_duration,
+                    // Current Wait is currently a placeholder, not a live estimate.
                     currentWait: 0,
                 }))
             );
@@ -177,14 +286,16 @@ function Services_Queues() {
     }, []);
 
 
-    // Clears the New Service form and closes it without creating anything
+    // ===== Service Creation and Editing =====
+
+    // Clears and closes the New Service form without creating a Service.
     function cancelNewService() {
         setNewServiceName("");
         setNewServiceDescription("");
         setShowNewService(false);
     }
 
-// Creates the service in the database, then adds it to the page.
+    // Creates a Service in the database, then adds it to the page.
     async function createService() {
         if (!newServiceName.trim()) {
             alert("Enter a service name before creating the service.");
@@ -213,6 +324,7 @@ function Services_Queues() {
             }
         );
 
+        // Keep the form open if the backend rejects creation.
         if (!response.ok) {
             setStatusMessage("Could not create service.");
             console.error("Could not create service.");
@@ -221,6 +333,7 @@ function Services_Queues() {
 
         const createdService = await response.json();
 
+        // Add the saved Service to local state after backend confirmation.
         setServices([
             ...services,
             {
@@ -240,7 +353,7 @@ function Services_Queues() {
     }
 
 
-    // Saves service changes to the database and then updates the page.
+    // Saves Service edits to the database and then updates the page.
     async function saveEdit() {
         if (editingIndex === null || !editName.trim()) {
             return;
@@ -270,6 +383,7 @@ function Services_Queues() {
             }
         );
 
+        // Report rejected edits without updating the local Service list.
         if (!response.ok) {
             const error = await response.text();
             setStatusMessage("Could not update service.");
@@ -289,7 +403,7 @@ function Services_Queues() {
 
         setServices(updatedServices);
 
-        // Reload queues in case disabling the service also disabled its queues.
+        // Refreshes the Queue list after saving Service changes.
         await loadQueues();
 
         setEditingIndex(null);
@@ -298,7 +412,9 @@ function Services_Queues() {
         setStatusMessage("Service saved.");
     }
 
-    // Clears the New Queue form and closes it without creating a queue
+    // ===== Queue Creation and Editing =====
+
+    // Clears and closes the New Queue form without creating a Queue.
     function cancelNewQueue() {
         setNewQueueName("");
         setNewQueuePrefix("");
@@ -309,7 +425,7 @@ function Services_Queues() {
     }
 
 
-    // Creates the queue in the database, then adds it to the page.
+    // Creates a Queue in the database, then adds it to the page.
     async function createQueue() {
         if (!newQueueName.trim()) {
             alert("Enter a queue name before creating the queue.");
@@ -330,6 +446,7 @@ function Services_Queues() {
             return;
         }
 
+        // Prevent an active Queue from being created under a disabled Service.
         if (newQueueActive && !selectedService.active) {
             alert("An active queue cannot be created under a disabled service.");
             return;
@@ -362,6 +479,7 @@ function Services_Queues() {
             }
         );
 
+        // Preserve the form and display the backend error if creation fails.
         if (!response.ok) {
             const error = await response.text();
             setStatusMessage("Could not create queue.");
@@ -372,6 +490,7 @@ function Services_Queues() {
 
         const createdQueue = await response.json();
 
+        // Add the newly created Queue using its assigned Queue code.
         setQueues([
             ...queues,
             {
@@ -397,8 +516,7 @@ function Services_Queues() {
         setStatusMessage("Queue created.");
     }
 
-    // Saves the edited queue values and exits queue edit mode
-    // Saves edited queue values to the database and then updates the page.
+    // Saves Queue edits to the database and exits edit mode on success.
     async function saveQueueEdit() {
         if (editingQueueIndex === null || !editQueueName.trim()) {
             return;
@@ -445,6 +563,7 @@ function Services_Queues() {
             }
         );
 
+        // Apply edits locally only after the backend accepts them.
         if (!response.ok) {
             const error = await response.text();
             setStatusMessage("Could not update queue.");
@@ -474,7 +593,7 @@ function Services_Queues() {
         setStatusMessage("Queue saved.");
     }
 
-    // Discards unsaved queue changes and exits edit mode
+    // Discards unsaved Queue changes and exits edit mode.
     function cancelQueueEdit() {
         setEditingQueueIndex(null);
         setEditQueueName("");
@@ -483,6 +602,9 @@ function Services_Queues() {
         setEditQueueServiceId(null);
     }
 
+    // ===== Queue Status and Deletion =====
+
+    // Confirms deletion, requests removal, and refreshes the Queue list on success.
     async function deleteQueue(queue: Queue) {
         const confirmed = window.confirm(
             `Delete queue "${queue.name}"?`
@@ -517,6 +639,7 @@ function Services_Queues() {
         setStatusMessage("Queue deleted.");
     }
 
+    // Requests a Queue status change and reloads its resulting state.
     async function setQueueActive(queue: Queue, makeActive: boolean) {
         const apiBaseUrl =
             import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
@@ -543,6 +666,9 @@ function Services_Queues() {
         setStatusMessage("Queue status updated.");
     }
 
+    // ===== Service Status and Deletion =====
+
+    // Changes the Service status and refreshes any affected Queues.
     async function setServiceActive(
         service: Service,
         makeActive: boolean
@@ -568,7 +694,7 @@ function Services_Queues() {
             return;
         }
 
-        // Update the service immediately on the page.
+        // Updates the Service status immediately on the page.
         setServices((currentServices) =>
             currentServices.map((currentService) =>
                 currentService.serviceId === service.serviceId
@@ -580,11 +706,12 @@ function Services_Queues() {
             )
         );
 
-        // Disabling a service may also change its queues.
+        // Disabling a Service may also change its Queues.
         await loadQueues();
         setStatusMessage("Service status updated.");
     }
 
+    // Confirms deletion and removes the Service from local state on success.
     async function deleteService(service: Service) {
         const confirmed = window.confirm(
             `Delete service "${service.name}"?`
@@ -625,7 +752,9 @@ function Services_Queues() {
     }
 
 
-    // Defines what this React component displays on the page
+    // ===== Services & Queues Interface =====
+
+    // Renders the Service and Queue management interface.
     return (
         // Main page container for the Services & Queues screen
         <div className="services-queues-page">
@@ -639,10 +768,11 @@ function Services_Queues() {
                 <section className="services-queues-content">
                     {/* Main title for this page */}
                     <h1 className="services-queues-title">Services & Queues</h1>
+                    {/* Announces operation feedback to assistive technology. */}
                     <p className="screen-reader-only" role="status" aria-atomic="true">
                         {statusMessage}
                     </p>
-                    {/* Marks the beginning of the Services management area */}
+                    {/* ===== Services Section ===== */}
                     <h2 className="services-and-queues-title">Services</h2>
 
                     {/* Opens the form used to create a new service */}
@@ -657,6 +787,7 @@ function Services_Queues() {
                         + New Service
                     </button>
 
+                    {/* ===== Create Service Form ===== */}
                     {/* Shows the New Service form only when showNewService is true */}
                     {showNewService && (
                         <div className="services-new-form">
@@ -708,7 +839,7 @@ function Services_Queues() {
                         <div className="services-edit-form-top">
                             <h3>Edit Service</h3>
 
-                            {/* Lets the service name be changed */}
+                            {/* Allows renaming only when the Service and all its Queues are fully disabled. */}
                             <label htmlFor="edit-service-name">Service Name</label>
                             <input
                                 id="edit-service-name"
@@ -769,6 +900,7 @@ function Services_Queues() {
 
                     {/* ===== End Edit Service Form ===== */}
 
+                    {/* ===== Service List ===== */}
                     {/* Displays all created services */}
                     <div className="services-list">
                         {/* Creates one row for each service stored in the services array */}
@@ -777,6 +909,8 @@ function Services_Queues() {
                                 {/* Shows the saved service information */}
                                 <div className="services-summary">
                                     <span>{service.name}</span>
+
+                                    {/* Allows the Admin to activate or disable the Service. */}
 
                                     <select
                                         aria-label={`Status for service ${service.name}`}
@@ -792,8 +926,9 @@ function Services_Queues() {
                                         <option value="disabled">Disabled</option>
                                     </select>
 
+                                    {/* Displays the average estimated wait across available Queues. */}
                                     <span>
-                                        Current Wait: {service.currentWait} min
+                                        Avg. Estimated Wait: {getServiceWait(service)}
                                     </span>
                                 </div>
 
@@ -811,6 +946,8 @@ function Services_Queues() {
                                 >
                                     Edit
                                 </button>
+
+                                {/* Allows deletion only when the Service is disabled and has no Queues. */}
 
                                 {!service.active &&
                                     !queues.some(
@@ -852,12 +989,12 @@ function Services_Queues() {
                             + New Queue
                         </button>
 
+                        {/* ===== Create Queue Form ===== */}
                         {/* Shows the Create Queue form only when showNewQueue is true */}
                         {showNewQueue && (
                             // Collects all values needed to create a new queue
                             <div className="queues-new-form">
                                 <h3>Create Queue</h3>
-                                {/*Fill in info for new service*/}
                                 <label htmlFor="queue-name">Queue Name</label>
 
                                 {/* Stores the queue name as the user types */}
@@ -913,8 +1050,6 @@ function Services_Queues() {
                                 {/* Lists existing services so one can be assigned to this queue */}
 
                                 <div className="queue-services-selection">
-                                    <p>Service</p>
-
                                     <label htmlFor="queue-service">Service</label>
 
                                     <select
@@ -970,6 +1105,7 @@ function Services_Queues() {
                             </div>
                         )}
 
+                        {/* ===== Edit Queue Form ===== */}
                         {/* Shows the Edit Queue form only when a queue has been selected */}
 
                         {editingQueueIndex !== null && (
@@ -978,7 +1114,7 @@ function Services_Queues() {
                             <div className="queues-edit-form">
                                 <h3>Edit Queue</h3>
 
-                                {/* Lets the selected queue name be changed while editing */}
+                                {/* Allows renaming only when the Queue is fully disabled. */}
                                 <label htmlFor="edit-queue-name">Queue Name</label>
                                 <input
                                     id="edit-queue-name"
@@ -991,7 +1127,7 @@ function Services_Queues() {
                                     }
                                 />
 
-                                {/* Lets the queue prefix be changed while editing */}
+                                {/* Allows changing the prefix only when the Queue is fully disabled. */}
                                 <label htmlFor="edit-queue-prefix">Prefix</label>
                                 <input
                                     id="edit-queue-prefix"
@@ -1015,11 +1151,9 @@ function Services_Queues() {
 
 
 
-                                {/* Shows the services currently available to assign to this queue */}
+                                {/* Allows changing the assigned Service only when the Queue is fully disabled. */}
 
                                 <div className="queue-services-selection">
-                                    <p>Service</p>
-
                                     <label htmlFor="edit-queue-service">Service</label>
 
                                     <select
@@ -1064,6 +1198,7 @@ function Services_Queues() {
                             </div>
                         )}
 
+                        {/* ===== Queue List ===== */}
                         {/* Displays all queues that have been created */}
                         <div className="queues-list">
                             {/* Creates one row for each queue stored in the queues array */}
@@ -1072,6 +1207,7 @@ function Services_Queues() {
                                     {/* Shows the saved queue name */}
                                     <span>{queue.name}</span>
 
+                                    {/* Displays the Queue code and a QR link to its Service Information page. */}
                                     <span className="queue-code-display">
                                         <span className="queue-code-text">Code: {queue.queueCode}</span>
                                         {queue.queueCode && (
@@ -1082,7 +1218,7 @@ function Services_Queues() {
                                         )}
                                     </span>
 
-                                    {/* Shows the queue's current status */}
+                                    {/* Displays the Queue status, including Pending Disable while tickets are resolved. */}
                                     <select
                                         aria-label={`Status for queue ${queue.name} (${queue.queueCode})`}
                                         value={
@@ -1122,8 +1258,9 @@ function Services_Queues() {
                                         <option value="disabled">Disabled</option>
                                     </select>
 
+                                    {/* Loads this Queue's saved values into the Edit Queue form above. */}
+
                                     <button
-                                        // Loads this queue's saved values into the Edit Queue form above
                                         type="button"
                                         aria-label={`Edit queue ${queue.name} (${queue.queueCode})`}
                                         onClick={() => {
@@ -1138,6 +1275,7 @@ function Services_Queues() {
                                         Edit
                                     </button>
 
+                                    {/* Allows deletion only when the Queue is fully disabled. */}
                                     {!queue.active && !queue.pendingDisable && (
                                         <button
                                             type="button"

@@ -1,12 +1,12 @@
 import psycopg2
 
-#DB_CONFIG = {
+# DB_CONFIG = {
 #    "dbname": "TurnFlow_Database",
 #    "user": "dbuser",
 #    "password": "Medical@ffice20",
 #    "host": "localhost",
 #    "port": 8982,
-#}  # client config
+# }  # client config
 
 # ===== Database Configuration =====
 
@@ -24,10 +24,10 @@ conn = psycopg2.connect(**DB_CONFIG)
 cur = conn.cursor()
 # Defines the database schema and its associated constraints.
 query = """
-# -- ===== Database Reset =====
-# 
-# -- Remove existing tables before recreating the database schema.
-# -- WARNING: This operation permanently deletes existing table data.
+ -- ===== Database Reset =====
+ 
+ -- Remove existing tables before recreating the database schema.
+ -- WARNING: This operation permanently deletes existing table data.
 DROP TABLE IF EXISTS customer CASCADE;
 DROP TABLE IF EXISTS next_customer CASCADE;
 DROP TABLE IF EXISTS staff_queue_assignment CASCADE;

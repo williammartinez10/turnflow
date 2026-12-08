@@ -17,6 +17,7 @@ type AssignedQueue = {
     active: boolean;
     waiting_count: number;
     next_ticket: number | null;
+    pending_disable: boolean;
 };
 
 // Defines the ticket information for the Customer assigned to this Staff member.
@@ -266,6 +267,7 @@ function QueueConsole() {
       queue !== null &&
       queue.queue_id === Number(queueId) &&
       queue.active &&
+      !queue.pending_disable &&
       currentCustomer !== null &&
       currentCustomer.status === "called" &&
       !currentCustomerLoading &&

@@ -289,6 +289,7 @@ class staffDAO:
                 queue.queue_name,
                 queue.queue_code,
                 queue.active,
+                queue.pending_disable,
                 (
                   SELECT COUNT(*)
                   FROM customer

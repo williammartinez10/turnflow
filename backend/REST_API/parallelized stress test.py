@@ -19,7 +19,7 @@ threads = []
 phone_num_gen = 111
 customer= {
           "phone_number": str(phone_num_gen) + "-" + str(phone_num_gen) + "-" + str(phone_num_gen)+ "5",
-          "queue_code": "games division",
+          "queue_code": "LUP-579-72",
 }
 for i in range(40):
   customer["phone_number"] = str(phone_num_gen) + "-" + str(phone_num_gen) + "-" + str(phone_num_gen)+ "5"

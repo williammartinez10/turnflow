@@ -5,7 +5,7 @@ import threading
 import time
 import requests
 
-DEFAULT_URL = "http://127.0.0"
+DEFAULT_URL = "http://127.0.0.1:8000/database/customer/add_customer"
 CRASH_LOG_FILE = "crash_reports.jsonl"
 
 
@@ -31,6 +31,7 @@ class CoverageGuidedCorpus:
         status_code: int,
         response_snippet: str,
     ) -> bool:
+        """Records API response behavior. Returns True if a new behavior/branch was discovered."""
         is_new_coverage = False
         signature = (status_code, response_snippet[:80])
 
@@ -95,7 +96,6 @@ def thread_worker(
     fixed_phone: str,
     fixed_queue: str,
     url: str,
-    dry_run: bool,
 ):
     rng = random.Random(thread_id * 100003 + int(time.time()))
     session = requests.Session()
@@ -104,7 +104,6 @@ def thread_worker(
 
     for _ in range(num_requests):
         seed_phone, seed_queue = corpus.pick_seed(rng)
-        # Keep the locked field strictly equal to fixed_phone / fixed_queue
         phone_val = mutate_field(rng, seed_phone, True) if fuzz_phone else fixed_phone
         queue_val = mutate_field(rng, seed_queue, True) if fuzz_queue else fixed_queue
 
@@ -112,13 +111,6 @@ def thread_worker(
             "phone_number": phone_val,
             "queue_code": queue_val,
         }
-
-        if dry_run:
-            sim_status = 500 if ("\x00" in phone_val or "\x00" in queue_val) else (
-                200 if len(phone_val) == 12 else 422
-            )
-            corpus.record_result(phone_val, queue_val, sim_status, f"Simulated {sim_status}")
-            continue
 
         try:
             resp = session.post(url, json=payload, timeout=30)
@@ -142,10 +134,9 @@ def run_fuzz_stress_test(
     fixed_phone: str = "555-123-4567",
     fixed_queue: str = "ABC-123-45",
     url: str = DEFAULT_URL,
-    dry_run: bool = True,
 ):
     """
-    Runs a multi-threaded coverage-guided fuzzer and stress test.
+    Runs a live multi-threaded coverage-guided fuzzer and stress test against the REST API.
     - total_requests: Exact number of requests to send across all threads.
     - fuzz_phone / fuzz_queue: Set False to lock that field to fixed_phone / fixed_queue.
     """
@@ -154,15 +145,13 @@ def run_fuzz_stress_test(
 
     corpus = CoverageGuidedCorpus(fixed_phone, fixed_queue)
 
-    # Distribute exact total_requests across threads (handles uneven divisions cleanly)
     base_reqs, remainder = divmod(total_requests, num_threads)
     thread_quotas = [base_reqs + (1 if tid < remainder else 0) for tid in range(num_threads)]
 
     start_barrier = threading.Barrier(num_threads + 1)
     threads: list[threading.Thread] = []
 
-    mode_label = "DRY RUN (Simulated)" if dry_run else f"LIVE STRESS TEST -> {url}"
-    print(f"=== Starting API Fuzzer & Stress Test [{mode_label}] ===")
+    print(f"=== Starting LIVE API Fuzzer & Stress Test -> {url} ===")
     print(
         f"Threads: {num_threads} | Exact Requests: {total_requests} | "
         f"Phone: {'FUZZED' if fuzz_phone else f'FIXED ({fixed_phone})'} | "
@@ -182,7 +171,6 @@ def run_fuzz_stress_test(
                 fixed_phone,
                 fixed_queue,
                 url,
-                dry_run,
             ),
             name=f"FuzzWorker-{tid}",
         )
@@ -201,7 +189,7 @@ def run_fuzz_stress_test(
     rps = total_requests / max(1e-9, elapsed_sec)
 
     print("\n" + "=" * 72)
-    print("=== Fuzzing & Stress Test Summary ===")
+    print("=== Live Fuzzing & Stress Test Summary ===")
     print(f"Total Requests Sent : {total_requests:,}")
     print(f"Elapsed Wall Time   : {elapsed_sec:.4f} s")
     print(f"Throughput          : {rps:,.1f} req/s")
@@ -213,31 +201,19 @@ def run_fuzz_stress_test(
 
 
 if __name__ == "__main__":
-    # Example 1: Run 100 times, fuzz phone_number only, lock queue_code to "XYZ-999-88"
-    run_fuzz_stress_test(
-        total_requests=100,
-        num_threads=4,
-        fuzz_phone=True,
-        fuzz_queue=False,
-        fixed_queue="XYZ-999-88",
-        dry_run=True,
-    )
+    # Example 1: Run 100 times, fuzz phone_number only, lock queue_code to "LUP-579-72"
+#    run_fuzz_stress_test(
+#        total_requests=100,
+#        num_threads=4,
+#        fuzz_phone=True,
+#        fuzz_queue=False,
+#        fixed_queue="LUP-579-72",
+#    )
 
-    # Example 2: Run 100 times, fuzz queue_code only, lock phone_number to "787-555-0199"
-    run_fuzz_stress_test(
-        total_requests=100,
-        num_threads=4,
-        fuzz_phone=False,
-        fuzz_queue=True,
-        fixed_phone="787-555-0199",
-        dry_run=True,
-    )
-
-    # Example 3: Run 250 times, fuzz BOTH simultaneously
+    # Example 2: Run 250 times, fuzz BOTH simultaneously
     run_fuzz_stress_test(
         total_requests=250,
         num_threads=4,
         fuzz_phone=True,
         fuzz_queue=True,
-        dry_run=True,
     )

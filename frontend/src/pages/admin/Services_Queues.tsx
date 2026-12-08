@@ -1212,7 +1212,7 @@ function Services_Queues() {
                                         <span className="queue-code-text">Code: {queue.queueCode}</span>
                                         {queue.queueCode && (
                                             <QRCodeCanvas
-                                                value={`${window.location.origin}/service-information/${queue.queueCode}`}
+                                                value={queue.queueCode}
                                                 size={128}
                                             />
                                         )}

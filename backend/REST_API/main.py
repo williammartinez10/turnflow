@@ -525,9 +525,9 @@ async def pop_customer(
 # verifying, or deleting an admin account.
 
 @app.post("/database/admin/add_admin", status_code=201)
-def add_admin1(new_admin: Admin, request: Request, status_code=201):
+def add_admin1(new_admin: Admin):
     """ Register an admin using signup validation and password hashing in handler. """
-    return adminHandler().add_admin2(new_admin, request.session.get("account"))
+    return adminHandler().add_admin2(new_admin)
 
 # Credential verification uses POST; get-prefixed routes retrieve data.
 @app.post("/database/admin/verify_admin", status_code=201)

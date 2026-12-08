@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from psycopg2.extras import DictCursor
 
@@ -12,7 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from backend.REST_API.ticket_status import subscribe, unsubscribe
 
 # Imports the handlers and data models used by the API routes.
@@ -895,3 +896,18 @@ def logout1(request: Request):
     #the REST API webservice is located at:
       #https://turnflow-rest-api-varo.onrender.com
       #and the Database at PG_DB_CONFIG in dbconfig.py
+
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+if (FRONTEND_DIST / "index.html").is_file():
+    @app.get("/{frontend_path:path}", include_in_schema=False)
+    def serve_frontend(frontend_path: str):
+        if frontend_path.split("/", 1)[0] in {"auth", "database"}:
+            raise HTTPException(status_code=404, detail="Not Found")
+
+        requested_file = (FRONTEND_DIST / frontend_path).resolve()
+
+        if requested_file.is_relative_to(FRONTEND_DIST) and requested_file.is_file():
+            return FileResponse(requested_file)
+
+        return FileResponse(FRONTEND_DIST / "index.html")

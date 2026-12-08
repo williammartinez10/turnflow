@@ -1,3 +1,4 @@
+import os
 from contextlib import contextmanager
 from threading import BoundedSemaphore, Lock
 
@@ -17,8 +18,11 @@ def _get_pool():
     global _pool
     with _pool_lock:
         if _pool is None:
+            database_url = os.environ.get("DATABASE_URL")
+            connection_options = {"dsn": database_url} if database_url else PG_DB_CONFIG
+
             _pool = ThreadedConnectionPool(
-                POOL_CONFIG["minconn"], POOL_CONFIG["maxconn"], **PG_DB_CONFIG
+                POOL_CONFIG["minconn"], POOL_CONFIG["maxconn"], **connection_options
             )
         return _pool
 

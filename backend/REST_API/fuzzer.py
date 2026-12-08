@@ -201,14 +201,14 @@ def run_fuzz_stress_test(
 
 
 if __name__ == "__main__":
-    # Example 1: Run 100 times, fuzz phone_number only, lock queue_code to "LUP-579-72"
-#    run_fuzz_stress_test(
-#        total_requests=100,
-#        num_threads=4,
-#        fuzz_phone=True,
-#        fuzz_queue=False,
-#        fixed_queue="LUP-579-72",
-#    )
+    # Example 1: Run 100 times, fuzz phone_number only, lock queue_code to "XYZ-999-88"
+    run_fuzz_stress_test(
+        total_requests=100,
+        num_threads=4,
+        fuzz_phone=True,
+        fuzz_queue=False,
+        fixed_queue="XYZ-999-88",
+    )
 
     # Example 2: Run 250 times, fuzz BOTH simultaneously
     run_fuzz_stress_test(

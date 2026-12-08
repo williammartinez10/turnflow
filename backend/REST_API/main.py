@@ -41,6 +41,8 @@ from backend.REST_API.handler.service_handler import serviceHandler
 # Sends SMS messages using the backend's Twilio configuration.
 from backend.REST_API.sms import send_sms
 
+
+
 # Creates the FastAPI application.
 # When the frontend sends an HTTP request to an API route,
 # FastAPI matches the request to the route, runs the associated function,
@@ -85,6 +87,88 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+
+
+
+
+
+
+# experimental guard to verify a given max number of requests were not done in a short period of time
+#import time
+#from collections import defaultdict, deque
+#from fastapi import FastAPI, Request
+#from fastapi.responses import JSONResponse
+
+# Configuration
+#MAX_REQUESTS = 50  # Max requests allowed...
+#WINDOW_SECONDS = 30  # ...within this many seconds
+#BAN_SECONDS = 30 * 60  # 30-minute ban (1800 seconds)
+
+# In-memory tracking stores
+#request_history: dict[str, deque[float]] = defaultdict(deque)
+#banned_ips: dict[str, float] = {}
+
+
+#def get_client_ip(request: Request) -> str:
+#    # Check X-Forwarded-For if behind a reverse proxy (e.g., Nginx/Cloudflare)
+#    forwarded = request.headers.get("X-Forwarded-For")
+#    if forwarded:
+#        return forwarded.split(",")[0].strip()
+#    return request.client.host if request.client else "unknown"
+
+
+#@app.middleware("http")
+#async def brute_force_guard(request: Request, call_next):
+#    now = time.monotonic()
+#    client_ip = get_client_ip(request)
+
+    # 1. Check if the IP is currently banned
+#    ban_expires_at = banned_ips.get(client_ip)
+#    if ban_expires_at:
+#        if now < ban_expires_at:
+#            retry_after = int(ban_expires_at - now)
+#            return JSONResponse(
+#                status_code=429,
+#                content={
+#                    "detail": f"Too many requests. Banned for {retry_after}s."
+#                },
+#                headers={"Retry-After": str(retry_after)},
+#            )
+#        else:
+#            # Ban expired; clean up
+#            del banned_ips[client_ip]
+#
+#    # 2. Slide the 30-second window (drop timestamps older than 30s)
+#    timestamps = request_history[client_ip]
+#    cutoff = now - WINDOW_SECONDS
+#    while timestamps and timestamps[0] < cutoff:
+#        timestamps.popleft()
+#
+#    # 3. Enforce the 25-request threshold
+#    if len(timestamps) >= MAX_REQUESTS:
+#        banned_ips[client_ip] = now + BAN_SECONDS
+#        request_history.pop(client_ip, None)  # Free memory
+#        return JSONResponse(
+#            status_code=429,
+#            content={
+#                "detail": (
+#                    "Rate limit exceeded. You are banned for 30 minutes."
+#                )
+#            },
+#            headers={"Retry-After": str(BAN_SECONDS)},
+#        )
+#
+#    # 4. Record this request and proceed
+#    timestamps.append(now)
+#    return await call_next(request)
+
+
+
+
+
+
 
 ################################################ REST API ####################################################################
 

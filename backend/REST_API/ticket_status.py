@@ -52,3 +52,7 @@ def notify_completed(queue_code, ticket_id):
 
 def notify_no_show(queue_code, ticket_id):
     notify_status(queue_code, ticket_id, "no_show")
+
+# Notifies Customers whose tickets were canceled by administrative actions.
+def notify_canceled(queue_code, ticket_id):
+    notify_status(queue_code, ticket_id, "canceled")

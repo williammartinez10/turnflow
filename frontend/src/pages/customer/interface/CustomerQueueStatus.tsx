@@ -87,7 +87,7 @@ function CustomerQueueStatus() {
       : new EventSource(`${apiBaseUrl}/database/customer/ticket_events?${params}`);
 
     // Display the appropriate final ticket status.
-    const handleFinalStatus = (status: "completed" | "no_show") => {
+    const handleFinalStatus = (status: "completed" | "no_show" | "canceled") => {
       if (controller.signal.aborted) {
         return;
       }
@@ -108,17 +108,22 @@ function CustomerQueueStatus() {
         now_serving: [],
       }));
 
+      setTicketMissing(false);
       setError("");
       setIsLoading(false);
     };
 
-    // Listen for both final ticket statuses.
+    // Listen for final ticket statuses.
     events?.addEventListener("completed", () => {
       handleFinalStatus("completed");
     });
 
     events?.addEventListener("no_show", () => {
       handleFinalStatus("no_show");
+    });
+
+    events?.addEventListener("canceled", () => {
+      handleFinalStatus("canceled");
     });
 
     setIsLoading(true);
@@ -155,7 +160,8 @@ function CustomerQueueStatus() {
 
           shouldRefresh =
             retrievedTicket.status !== "completed" &&
-            retrievedTicket.status !== "no_show";
+            retrievedTicket.status !== "no_show" &&
+            retrievedTicket.status !== "canceled";
 
           if (!shouldRefresh) {
             events?.close();
@@ -213,6 +219,10 @@ function CustomerQueueStatus() {
       title: "Ticket Canceled",
       description: "Your ticket was canceled because you did not arrive for your turn.",
     },
+    canceled: {
+      title: "Ticket Canceled",
+      description: "Your ticket was canceled because the Queue was disabled.",
+    },
   };
 
   const currentStatus = ticketMissing
@@ -227,7 +237,9 @@ function CustomerQueueStatus() {
 
   // Show the completion view only after confirmation from the backend.
   const isCompleted = ticket?.status === "completed";
-  const isNoShow = ticket?.status === "no_show";
+  const isCanceled =
+    ticket?.status === "no_show" ||
+    ticket?.status === "canceled";
   const isSkipped = ticket?.status === "skipped";
   const unavailable = isLoading ? "Loading..." : "Unavailable";
 
@@ -368,7 +380,7 @@ function CustomerQueueStatus() {
             </div>
           </div>
 
-          {!isCompleted && !ticketMissing && !isNoShow && (
+          {!isCompleted && !ticketMissing && !isCanceled && (
             <div className="customer-queue-status-grid">
               <div className="customer-queue-status-item">
                 <span className="customer-queue-status-label">
@@ -434,7 +446,7 @@ function CustomerQueueStatus() {
             </div>
           </div>
 
-          {(isCompleted || ticketMissing || isNoShow) && (
+          {(isCompleted || ticketMissing || isCanceled) && (
             <div className="customer-queue-completed-actions">
               <Link
                 className="customer-queue-join-another"
@@ -497,7 +509,7 @@ function CustomerQueueStatus() {
             </p>
           )}
 
-          {!isCompleted && !ticketMissing && !isNoShow && (
+          {!isCompleted && !ticketMissing && !isCanceled && (
             <div className="customer-queue-update-info">
               <Info size={18} strokeWidth={2} />
 

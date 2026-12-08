@@ -182,7 +182,7 @@ function StaffAccess() {
 
                                 {/* Displays the Staff member's availability status. */}
                                 <div className="staff-access-status">
-                                    <span>
+                                    <span className={staff.active ? "is-active" : ""}>
                                         {staff.active ? "Active" : "Inactive"}
                                     </span>
                                 </div>

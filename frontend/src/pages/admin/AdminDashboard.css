@@ -59,9 +59,7 @@
     background: var(--color-watermelon);
     color: white;
     font: inherit;
-    font: inherit;
     font-size: 14px;
-    font-weight: 700;
     font-weight: 700;
     cursor: pointer;
     transition: background 0.2s;

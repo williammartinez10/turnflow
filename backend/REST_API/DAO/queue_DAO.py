@@ -1,4 +1,5 @@
 from backend.REST_API.dbpool import database_cursor
+from backend.REST_API.ticket_status import notify_canceled
 import psycopg2
 from pydantic import BaseModel
 from typing import Optional
@@ -388,6 +389,8 @@ class queueDAO:
         admin_id: int,
         make_active: bool
     ):
+    canceled_tickets = []
+
     with database_cursor(cursor_factory=DictCursor) as (conn, cur), conn:
       # Retrieve and lock the Queue.
       cur.execute("""
@@ -430,14 +433,26 @@ class queueDAO:
 
       else:
 
-          # Cancel skipped tickets and invalidate return tokens.
+          # Remove references to skipped Customers from next_customer.
           cur.execute("""
-              UPDATE customer
-              SET status = 'no_show',
-                  return_token_hash = NULL
+              DELETE FROM next_customer
+              WHERE next_customer_id IN (
+                  SELECT customer_id
+                  FROM customer
+                  WHERE queue_id = %s
+                    AND status = 'skipped'
+              )
+          """, (queue_id,))
+
+          # Delete skipped tickets and retrieve their ticket identities.
+          cur.execute("""
+              DELETE FROM customer
               WHERE queue_id = %s
                 AND status = 'skipped'
+              RETURNING ticket_id
           """, (queue_id,))
+
+          canceled_tickets = cur.fetchall()
 
           # Check for remaining eligible Customers.
           cur.execute("""
@@ -470,6 +485,10 @@ class queueDAO:
       ))
 
       cashe = cur.fetchone()
+
+    # Notify affected Customers after the transaction succeeds.
+    for ticket in canceled_tickets:
+        notify_canceled(queue_code, ticket["ticket_id"])
 
     return Queue(**cashe)
 

@@ -1,4 +1,5 @@
 from backend.REST_API.dbpool import database_cursor
+from backend.REST_API.ticket_status import notify_canceled
 from pydantic import BaseModel
 from typing import Optional
 from psycopg2.extras import DictCursor
@@ -169,6 +170,8 @@ class serviceDAO:
             admin_id: int,
             make_active: bool
     ):
+        canceled_tickets = []
+
         with database_cursor(cursor_factory=DictCursor) as (conn, cur), conn:
             # Update the Service owned by this Admin.
             cur.execute("""
@@ -195,7 +198,7 @@ class serviceDAO:
 
                 # Lock all Queues belonging to this Service.
                 cur.execute("""
-                    SELECT queue_id
+                    SELECT queue_id, queue_code
                     FROM queue
                     WHERE service_id = %s
                       AND admin_id = %s
@@ -207,15 +210,32 @@ class serviceDAO:
 
                 for queue in queues:
                     queue_id = queue["queue_id"]
+                    queue_code = queue["queue_code"]
 
-                    # Cancel skipped tickets and invalidate tokens.
+                    # Remove references to skipped Customers from next_customer.
                     cur.execute("""
-                        UPDATE customer
-                        SET status = 'no_show',
-                            return_token_hash = NULL
+                        DELETE FROM next_customer
+                        WHERE next_customer_id IN (
+                            SELECT customer_id
+                            FROM customer
+                            WHERE queue_id = %s
+                              AND status = 'skipped'
+                        )
+                    """, (queue_id,))
+
+                    # Delete skipped tickets and retrieve their ticket identities.
+                    cur.execute("""
+                        DELETE FROM customer
                         WHERE queue_id = %s
                           AND status = 'skipped'
+                        RETURNING ticket_id
                     """, (queue_id,))
+
+                    # Collect canceled tickets across all affected Queues.
+                    canceled_tickets.extend(
+                        (queue_code, ticket["ticket_id"])
+                        for ticket in cur.fetchall()
+                    )
 
                     # Check for remaining eligible Customers.
                     cur.execute("""
@@ -244,6 +264,10 @@ class serviceDAO:
                         has_active_tickets,
                         queue_id
                     ))
+
+        # Notify affected Customers after the transaction succeeds.
+        for queue_code, ticket_id in canceled_tickets:
+            notify_canceled(queue_code, ticket_id)
 
         return Service(**cashe)
 

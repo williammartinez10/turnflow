@@ -272,6 +272,8 @@
     background: #fff1f1;
 }
 
+/* Centers the Queue code and its corresponding QR code. */
+
 .queues-row .queue-code-display {
     display: grid;
     justify-items: center;

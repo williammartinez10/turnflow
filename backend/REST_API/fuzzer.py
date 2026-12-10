@@ -207,7 +207,7 @@ if __name__ == "__main__":
         num_threads=4,
         fuzz_phone=True,
         fuzz_queue=False,
-        fixed_queue="XYZ-999-88",
+        fixed_queue="XHI-238-96",
     )
 
     # Example 2: Run 250 times, fuzz BOTH simultaneously

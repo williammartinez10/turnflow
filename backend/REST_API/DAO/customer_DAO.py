@@ -65,7 +65,10 @@ class customerDAO:
       RETURNING customer_id, time, status
       """
       #set up query to make call to database
-      cur.execute(query, (ticket_id, new_customer.phone_number, queue_id))
+      try:
+        cur.execute(query, (ticket_id, new_customer.phone_number, queue_id))
+      except:
+        raise HTTPException(status_code=401, detail="bad request")
       cashe = cur.fetchone()
       conn.commit()
       cur.close()

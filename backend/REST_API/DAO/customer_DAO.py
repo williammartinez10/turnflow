@@ -44,25 +44,33 @@ class customerDAO:
       return cashe is not None
 
   def add_customer3(self, new_customer: Customer):
-      with database_cursor(cursor_factory=DictCursor) as (conn, cur):
-        # Reserve a queue-local number even when all earlier tickets were deleted.
-        cur.execute(
-            """
-            UPDATE queue
-            SET last_ticket_number = last_ticket_number + 1
-            FROM service
-            WHERE queue.queue_code = %s
-              AND queue.service_id = service.service_id
-              AND queue.active
-              AND NOT queue.pending_disable
-              AND service.active
-            RETURNING queue.queue_id, queue.last_ticket_number
-            """,
-            (new_customer.queue_code,),
-        )
-        queue = cur.fetchone()
-        if queue is None:
-            raise HTTPException(status_code=404, detail="queue missing")
+      ticket_id = customerDAO().list_customers3(new_customer.queue_code)
+      if ticket_id == []:
+         ticket_id = 1
+      else:
+        ticket_id = ticket_id[0].ticket_id+1
+      queue = queueDAO().get_active_withcode_queue3(new_customer.queue_code)
+      queue_id = queue.queue_id
+      conn = self.pool.getconn()
+      cur = conn.cursor(cursor_factory=DictCursor)
+      query = """
+      INSERT INTO customer
+      (ticket_id, phone_number, queue_id, time)
+      VALUES (%s, %s, %s, NOW())
+      ON CONFLICT (queue_id, phone_number)
+      WHERE status IN ('waiting', 'called', 'skipped')
+      DO NOTHING
+      RETURNING customer_id, time, status
+      """
+      #set up query to make call to database
+      try:
+        cur.execute(query, (ticket_id, new_customer.phone_number, queue_id))
+      except:
+        raise HTTPException(status_code=401, detail="bad request")
+      cashe = cur.fetchone()
+      conn.commit()
+      cur.close()
+      self.pool.putconn(conn)
 
         cur.execute(
             """

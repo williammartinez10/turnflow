@@ -3,25 +3,31 @@ from backend.REST_API.DAO.queue_DAO import queueDAO
 from backend.REST_API.handler.queue_handler import queueHandler
 from fastapi import HTTPException
 from backend.REST_API.DAO.staff_DAO import staffDAO
+from backend.REST_API.DAO.staff_privilege_DAO import staff_privilegeDAO
+import re
+
 
 class customerHandler:
   def add_customer2(self, new_customer: Customer):
     # Validate required fields explicitly
-    if not new_customer.phone_number:
+    if not new_customer.phone_number and new_customer.phone_number is not None:
       raise HTTPException(status_code=401, detail="phone_number is required")
-    if not new_customer.queue_code:
+    if not new_customer.queue_code and new_customer.queue_code is not None:
       raise HTTPException(status_code=401, detail="queue_code is required")
-    queueDAO().get_withcode_queue3(new_customer.queue_code)
-    
-    if len(new_customer.phone_number) < 12 or len(new_customer.phone_number) > 12:
-      raise HTTPException(status_code=401, detail="invalid phone number")
-    
-    if new_customer.phone_number[3] != "-" or new_customer.phone_number[7] != "-":
-      raise HTTPException(status_code=401, detail="invalid phone number")
-    
-    if not new_customer.phone_number[0:3].isdigit() or not new_customer.phone_number[4:7].isdigit() or not new_customer.phone_number[8:12].isdigit():
-      raise HTTPException(status_code=401, detail="invalid phone number")
 
+    # 1. Validate phone_number (e.g., "799-466-8484")
+    if not new_customer.phone_number or not re.fullmatch(
+        r"\d{3}-\d{3}-\d{4}", new_customer.phone_number, re.ASCII
+    ):
+        raise HTTPException(status_code=400, detail="Invalid phone number")
+
+    # 2. Validate queue_code (e.g., "ABC-123-45" -> 3 uppercase letters, 3 digits, 2 digits)
+    if not new_customer.queue_code or not re.fullmatch(
+        r"[A-Z]{3}-\d{3}-\d{2}", new_customer.queue_code, re.ASCII
+    ):
+      raise HTTPException(status_code=400, detail="Invalid queue code")
+
+    queueDAO().get_withcode_queue3(new_customer.queue_code)
     dao = customerDAO()
 
     # Prevent another active ticket for the same phone number in this queue.

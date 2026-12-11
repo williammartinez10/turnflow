@@ -15,35 +15,52 @@ import AdminDashboard from "./pages/admin/AdminDashboard";
 import Services_Queues from "./pages/admin/Services_Queues";
 import RequireAdmin from "./components/RequireAdmin/RequireAdmin";
 import StaffDashboard from "./pages/staff/StaffDashboard";
+import PageAccessibility from "./components/PageAccessibility/PageAccessibility";
+import StaffAccess from "./pages/admin/StaffAccess";
 
 function App() {
   return (
-    <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/join-queue" element={<CustomerJoinQueue />} />
-      <Route path="/find-ticket" element={<CustomerFindTicket />} />
-      <Route path="/service-information" element={<CustomerServiceInfo />} />
-      <Route path="/join-details" element={<CustomerJoinDetails />} />
-      <Route path="/queue-status" element={<CustomerQueueStatus />} />
-      <Route path="/login" element={<Login />} />
-      <Route path="/signup/admin" element={<AdminSignup />} />
-      <Route path="/signup/staff/staff_code" element={<StaffCode />} />
-      <Route path="/signup/staff" element={<StaffSignup />} />
+    <>
+      <PageAccessibility />
 
-      {/* Check the Admin session before displaying these pages. */}
-      <Route element={<RequireAdmin />}>
-        <Route path="/admin/AdminDashboard" element={<AdminDashboard />} />
-        <Route path="/admin/Services_Queues" element={<Services_Queues />} />
-      </Route>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/join-queue" element={<CustomerJoinQueue />} />
+        <Route path="/find-ticket" element={<CustomerFindTicket />} />
+        <Route path="/service-information" element={<CustomerServiceInfo />} />
+        <Route path="/join-details" element={<CustomerJoinDetails />} />
+        <Route path="/queue-status" element={<CustomerQueueStatus />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/signup/admin" element={<AdminSignup />} />
+        <Route path="/signup/staff/staff_code" element={<StaffCode />} />
+        <Route path="/signup/staff" element={<StaffSignup />} />
 
-      <Route path="/staff/StaffDashboard" element={<StaffDashboard />} />
+        {/* Check the Admin session before displaying these pages. */}
+        <Route element={<RequireAdmin key="admin" />}>
+          <Route path="/admin/AdminDashboard" element={<AdminDashboard />} />
+          <Route path="/admin/Services_Queues" element={<Services_Queues />} />
+          <Route path="/admin/StaffAccess" element={<StaffAccess />} />
+        </Route>
 
-      {import.meta.env.DEV && (
-        <Route path="/dev" element={<DevPage />} />
-      )}
+        {/* Check the Staff session before displaying this page. */}
+        <Route element={<RequireAdmin key="staff" requiredRole="staff" />}>
+          <Route path="/staff/StaffDashboard" element={<StaffDashboard />} />
+        </Route>
 
-    </Routes>
+        {import.meta.env.DEV && (
+          <Route path="/dev" element={<DevPage />} />
+        )}
+
+      </Routes>
+    </>
   );
 }
 
 export default App;
+
+//  #######################################################  \\
+//                 ##Welcome to the Cloud##                  \\
+//  #######################################################  \\
+//                                                           \\
+//    #the REST API webservice is located at:                \\
+//      #https://turnflow-pvrh.onrender.com/                 \\

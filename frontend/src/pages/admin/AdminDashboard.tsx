@@ -12,22 +12,15 @@ import { useEffect, useState } from "react";
 
 function AdminDashboard() {
 
-    // ===== Dashboard State =====
-
     // Stores the logged-in admin's organization name
     const [organizationName, setOrganizationName] = useState("Loading...");
-    // Stores the number of Customers with active tickets in the Admin's Queues.
+    // Stores the number of customers currently waiting in this admin's queues
     const [peopleWaiting, setPeopleWaiting] = useState(0);
     // Stores the number of active queues owned by the logged-in admin
     const [activeQueues, setActiveQueues] = useState(0);
-    // Stores the number of active staff members in this admin's organization
-    const [activeStaff, setActiveStaff] = useState(0);
-    // Stores the average recorded waiting time in seconds.
-    const [averageWait, setAverageWait] = useState<number | null>(null);
-    // Stores the organization's current Staff invitation code.
-    const [invitationCode, setInvitationCode] = useState<string | null>(null);
 
-    // ===== Dashboard Initialization =====
+    const [invitationCode, setInvitationCode] = useState<string | null>(null);
+    const [statusMessage, setStatusMessage] = useState("");
 
     useEffect(() => {
         const apiBaseUrl =
@@ -55,19 +48,6 @@ function AdminDashboard() {
                 }
             );
 
-            // Gets the number of active staff members in this admin's organization
-            const activeStaffResponse = await fetch(
-                `${apiBaseUrl}/database/staff/count_active`,
-                {
-                    credentials: "include",
-                }
-            );
-
-            if (activeStaffResponse.ok) {
-                const activeStaffCount = await activeStaffResponse.json();
-                setActiveStaff(activeStaffCount);
-            }
-
             if (activeQueuesResponse.ok) {
                 const activeQueueCount = await activeQueuesResponse.json();
                 setActiveQueues(activeQueueCount);
@@ -75,7 +55,7 @@ function AdminDashboard() {
 
             setOrganizationName(account.organization_name);
             setInvitationCode(account.invitation_code ?? null);
-            // Retrieves the number of Customers with active tickets in the Admin's Queues.
+            // Gets the number of customers waiting in queues owned by this admin
             const waitingResponse = await fetch(
                 `${apiBaseUrl}/database/customer/count_waiting_${account.admin_id}`,
                 {
@@ -87,30 +67,16 @@ function AdminDashboard() {
                 const waitingCount = await waitingResponse.json();
                 setPeopleWaiting(waitingCount);
             }
-
-            // Retrieves the average recorded waiting time for this organization.
-            const averageWaitResponse = await fetch(
-                `${apiBaseUrl}/database/customer/get_average_wait`,
-                {
-                    credentials: "include",
-                }
-            );
-
-            if (averageWaitResponse.ok) {
-                const averageWaitSeconds = await averageWaitResponse.json();
-                setAverageWait(averageWaitSeconds);
-            }
         }
 
         void loadCurrentAdmin();
     }, []);
 
-    // ===== Invitation Code Management =====
-
-    // Generates or regenerates the organization's Staff invitation code.
     async function generateInvitationCode() {
         const apiBaseUrl =
             import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+
+        setStatusMessage("Generating invitation code. Please wait.");
 
         const response = await fetch(
             `${apiBaseUrl}/database/admin/generate_invitation_code`,
@@ -121,15 +87,15 @@ function AdminDashboard() {
         );
 
         if (!response.ok) {
+            setStatusMessage("");
             alert("Could not generate invitation code.");
             return;
         }
 
         const data = await response.json();
         setInvitationCode(data.invitation_code);
+        setStatusMessage(`Staff invitation code: ${data.invitation_code}.`);
     }
-
-    // ===== Dashboard Interface =====
 
     // Defines what the Admin Dashboard displays
     return (
@@ -148,6 +114,10 @@ function AdminDashboard() {
                     <h1 className="admin-dashboard-title">
                         Admin Dashboard
                     </h1>
+
+                    <p className="screen-reader-only" role="status" aria-atomic="true">
+                        {statusMessage}
+                    </p>
 
                     {/* Displays the organization information */}
                     <p><strong>Organization</strong></p>
@@ -186,16 +156,12 @@ function AdminDashboard() {
 
                         <div className="admin-dashboard-item">
                             <strong>Active Staff</strong>
-                            <p>{activeStaff}</p>
+                            <p>&lt;Count&gt;</p>
                         </div>
 
                         <div className="admin-dashboard-item">
                             <strong>Average Wait</strong>
-                            <p>
-                                {averageWait === null
-                                    ? "—"
-                                    : `${Math.ceil(averageWait / 60)} min`}
-                            </p>
+                            <p>&lt;Count&gt;</p>
                         </div>
                     </div> {/* End dashboard statistics */}
 
@@ -212,7 +178,7 @@ function AdminDashboard() {
 
                         {" · "}
 
-                      {/* Provides access to Staff Queue assignment management. */}
+                        {/* Plain text until the Staff Access page is available */}
                         <Link to="/admin/StaffAccess">
                             Staff Access
                         </Link>

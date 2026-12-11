@@ -7,7 +7,7 @@
 }
 
 
-/* ============= Main Layout ============= */
+/* ============= Main ============= */
 
 .admin-dashboard-main {
     max-width: 1000px;
@@ -17,7 +17,7 @@
 }
 
 
-/* ============= Organization Information ============= */
+/* ============= Organization information ============= */
 
 .admin-dashboard-content {
     margin-bottom: 28px;
@@ -40,8 +40,6 @@
     font-size: 14px;
 }
 
-/* ============= Staff Invitation Code ============= */
-
 .admin-invitation-code {
     max-width: 420px;
     margin: 24px auto 0;
@@ -59,7 +57,9 @@
     background: var(--color-watermelon);
     color: white;
     font: inherit;
+    font: inherit;
     font-size: 14px;
+    font-weight: 700;
     font-weight: 700;
     cursor: pointer;
     transition: background 0.2s;
@@ -146,7 +146,7 @@
 }
 
 
-/* ============= Mobile Responsive Layout ============= */
+/* ============= Mobile ============= */
 
 @media (max-width: 600px) {
     .admin-dashboard-main {

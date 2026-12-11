@@ -1,11 +1,9 @@
 from backend.REST_API.DAO.customer_DAO import customerDAO, Customer
 from backend.REST_API.DAO.queue_DAO import queueDAO
-from backend.REST_API.handler.queue_handler import queueHandler
 from fastapi import HTTPException
 from backend.REST_API.DAO.staff_privilege_DAO import staff_privilegeDAO
 import re
 
-from backend.REST_API.DAO.staff_DAO import staffDAO
 
 class customerHandler:
   def add_customer2(self, new_customer: Customer):
@@ -43,14 +41,18 @@ class customerHandler:
       return customerDAO().get_ticket3(queue_code, ticket_number)
 
   def list_customers2(self, queue_code: str, account: dict | None):
-      # Check Queue ownership or Staff assignment before returning Customers.
-      queueHandler().get_withcode_queue2(queue_code, account)
+    if account is None:
+      raise HTTPException(status_code=401, detail="Not logged in.")
 
-      customers = customerDAO().list_customers3(queue_code)
-      if account and account.get("role") == "staff":
-        return [customer for customer in customers if customer.status != "completed"]
+    if account.get("role") != "staff" and account.get("role") != "admin":
+      raise HTTPException(status_code=403, detail="Staff or admin access required.")
 
-      return customers
+    if account.get("role" != "admin"):
+      staff_with_priv = staff_privilegeDAO().get_with_staff_privilege_staff_list3(queue_code)
+
+      if account["full_name"] not in staff_with_priv and account.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Staff missing privileges.")
+    return customerDAO().list_customers3(queue_code)
 
   # ===== Dashboard Statistics =====
 
@@ -60,11 +62,19 @@ class customerHandler:
 
   # ===== End Dashboard Statistics =====
 
-  def call_customer2(self, queue_code: str, account: dict | None):
-    # Check Queue ownership or Staff assignment before calling a Customer.
-    queueHandler().get_withcode_queue2(queue_code, account)
+  def pop_customer2(self, queue_code: str, account: dict | None):
+    if account is None:
+      raise HTTPException(status_code=401, detail="Not logged in.")
 
-    return customerDAO().call_customer3(queue_code)
+    if account.get("role") != "staff" and account.get("role") != "admin":
+      raise HTTPException(status_code=403, detail="Staff or admin access required.")
+
+    if account.get("role" != "admin"):
+      staff_with_priv = staff_privilegeDAO().get_with_staff_privilege_staff_list3(queue_code)
+
+      if account["full_name"] not in staff_with_priv and account.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Staff missing privileges.")
+    return customerDAO().pop_customer3(queue_code)
 
 #  def pop_customer2(self, queue_code: str, account: dict | None):
 #    if account is None:
@@ -84,10 +94,22 @@ class customerHandler:
 #      }
 # commented out for future storage
 
-  def pop_customer2(self, queue_code: str, ticket_id: int):
-    return customerDAO().pop_customer3(
-      queue_code,
-      ticket_id
+  def call_customer2(self, queue_code: str, account: dict | None):
+
+    if account is None:
+      raise HTTPException(status_code=401, detail="Not logged in.")
+
+    if account.get("role") != "staff" and account.get("role") != "admin":
+      raise HTTPException(status_code=403, detail="Staff or admin access required.")
+
+    if account.get("role" != "admin"):
+      staff_with_priv = staff_privilegeDAO().get_with_staff_privilege_staff_list3(queue_code)
+
+      if account["full_name"] not in staff_with_priv and account.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Staff missing privileges.")
+
+    return customerDAO().call_customer3(
+      queue_code
     )
   
   def get_time_remaning2(self, phone_number: str, queue_code: str):
@@ -106,145 +128,3 @@ class customerHandler:
       raise HTTPException(status_code=401, detail="invalid phone number")
 
     return customerDAO().get_time_remaning3(phone_number, queue_code)
-
-  def get_queue_estimate2(self, queue_code: str):
-      return customerDAO().get_queue_estimate3(queue_code)
-
-  def get_average_wait2(self, account: dict | None):
-    if account is None:
-      raise HTTPException(status_code=401, detail="Not logged in.")
-
-    if account.get("role") != "admin":
-      raise HTTPException(status_code=403, detail="Admin access required.")
-
-    return customerDAO().get_average_wait3(account["admin_id"])
-
-  def get_current_customer2(self, queue_code: str, account: dict | None):
-    if account is None:
-      raise HTTPException(status_code=401, detail="Not logged in.")
-
-    if account.get("role") != "staff":
-      raise HTTPException(status_code=403, detail="Staff access required.")
-
-    # Retrieve the Queues assigned to the logged-in Staff member.
-    assigned_queues = staffDAO().get_assigned_queues3(
-      account["staff_id"],
-      account["admin_id"]
-    )
-
-    # Verify that the requested Queue is assigned to this Staff member.
-    selected_queue = next(
-      (queue for queue in assigned_queues
-       if queue["queue_code"] == queue_code),
-      None
-    )
-
-    if selected_queue is None:
-      raise HTTPException(status_code=403, detail="Queue not assigned to Staff.")
-
-    return customerDAO().get_current_customer3(
-      selected_queue["queue_id"],
-      account["staff_id"]
-    )
-
-  def call_next_customer2(self, queue_code: str, account: dict | None):
-    if account is None:
-      raise HTTPException(status_code=401, detail="Not logged in.")
-
-    if account.get("role") != "staff":
-      raise HTTPException(status_code=403, detail="Staff access required.")
-
-    return customerDAO().call_next_customer3(
-      queue_code,
-      account["staff_id"]
-    )
-
-  def start_service2(
-      self,
-      queue_code: str,
-      ticket_id: int,
-      account: dict | None
-  ):
-    if account is None:
-      raise HTTPException(status_code=401, detail="Not logged in.")
-
-    if account.get("role") != "staff":
-      raise HTTPException(status_code=403, detail="Staff access required.")
-
-    return customerDAO().start_service3(
-      queue_code,
-      ticket_id,
-      account["staff_id"]
-    )
-
-  def complete_customer2(
-      self,
-      queue_code: str,
-      ticket_id: int,
-      account: dict | None
-  ):
-    if account is None:
-      raise HTTPException(status_code=401, detail="Not logged in.")
-
-    if account.get("role") != "staff":
-      raise HTTPException(status_code=403, detail="Staff access required.")
-
-    return customerDAO().complete_customer3(
-      queue_code,
-      ticket_id,
-      account["staff_id"]
-    )
-
-  def no_show_customer2(
-      self,
-      queue_code: str,
-      ticket_id: int,
-      account: dict | None
-  ):
-    if account is None:
-      raise HTTPException(status_code=401, detail="Not logged in.")
-
-    if account.get("role") != "staff":
-      raise HTTPException(status_code=403, detail="Staff access required.")
-
-    return customerDAO().no_show_customer3(
-      queue_code,
-      ticket_id,
-      account["staff_id"]
-    )
-
-  def skip_customer2(
-      self,
-      queue_code: str,
-      ticket_id: int,
-      account: dict | None
-  ):
-    if account is None:
-      raise HTTPException(status_code=401, detail="Not logged in.")
-
-    if account.get("role") != "staff":
-      raise HTTPException(status_code=403, detail="Staff access required.")
-
-    return customerDAO().skip_customer3(
-      queue_code,
-      ticket_id,
-      account["staff_id"]
-    )
-
-  def return_customer2(
-      self,
-      queue_code: str,
-      ticket_id: int,
-      return_token: str
-  ):
-    if not return_token or len(return_token) != 43:
-      raise HTTPException(
-        status_code=403,
-        detail="Invalid return token."
-      )
-
-    return customerDAO().return_customer3(
-      queue_code,
-      ticket_id,
-      return_token
-    )

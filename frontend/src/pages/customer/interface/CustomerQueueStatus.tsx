@@ -16,24 +16,6 @@ interface TicketStatus {
   position: number | null;
   people_ahead: number | null;
   now_serving: number[];
-  estimated_wait_seconds?: number | null;
-}
-
-function formatEstimatedWait(seconds: number | null | undefined): string {
-  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
-    return "Estimate unavailable";
-  }
-
-  if (seconds === 0) {
-    return "Next in line";
-  }
-
-  if (seconds < 60) {
-    return "Less than a minute";
-  }
-
-  const minutes = Math.ceil(seconds / 60);
-  return minutes === 1 ? "About 1 minute" : `About ${minutes} minutes`;
 }
 
 /**
@@ -41,6 +23,7 @@ function formatEstimatedWait(seconds: number | null | undefined): string {
  * Refreshes current Queue statistics every five seconds until service is completed.
  * Announces ticket status and position changes to screen readers.
  * Completed tickets display a confirmation and options to join or find a Queue ticket.
+ * Estimated waiting time remains pending.
  */
 function CustomerQueueStatus() {
   const location = useLocation();
@@ -54,10 +37,6 @@ function CustomerQueueStatus() {
   const [ticket, setTicket] = useState<TicketStatus | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
-  const [ticketMissing, setTicketMissing] = useState(false);
-  const [returnToken, setReturnToken] = useState("");
-  const [returningToQueue, setReturningToQueue] = useState(false);
-  const [returnError, setReturnError] = useState("");
 
   const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
@@ -67,7 +46,6 @@ function CustomerQueueStatus() {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     setTicket(null);
-    setTicketMissing(false);
     setError("");
     setIsLoading(false);
 
@@ -76,77 +54,21 @@ function CustomerQueueStatus() {
       return;
     }
 
-    const params = new URLSearchParams({
-      queue_code: queueCode,
-      ticket_number: String(ticketNumber),
-    });
-
-    // Listen for the Customer's completion notification.
-    const events = typeof EventSource === "undefined"
-      ? null
-      : new EventSource(`${apiBaseUrl}/database/customer/ticket_events?${params}`);
-
-    // Display the appropriate final ticket status.
-    const handleFinalStatus = (status: "completed" | "no_show" | "canceled") => {
-      if (controller.signal.aborted) {
-        return;
-      }
-
-      // Stop automatic ticket retrieval.
-      controller.abort();
-      clearTimeout(timer);
-      events?.close();
-
-      // Display the existing final status screen.
-      setTicket((previous) => ({
-        ...previous,
-        ticket_number: Number(ticketNumber),
-        queue_code: queueCode,
-        status: status,
-        position: null,
-        people_ahead: null,
-        now_serving: [],
-      }));
-
-      setTicketMissing(false);
-      setError("");
-      setIsLoading(false);
-    };
-
-    // Listen for final ticket statuses.
-    events?.addEventListener("completed", () => {
-      handleFinalStatus("completed");
-    });
-
-    events?.addEventListener("no_show", () => {
-      handleFinalStatus("no_show");
-    });
-
-    events?.addEventListener("canceled", () => {
-      handleFinalStatus("canceled");
-    });
-
     setIsLoading(true);
 
     const getTicket = async () => {
       let shouldRefresh = true;
 
       try {
+        const params = new URLSearchParams({
+          queue_code: queueCode,
+          ticket_number: String(ticketNumber),
+        });
+
         const response = await fetch(
           `${apiBaseUrl}/database/customer/get_ticket?${params}`,
           { signal: controller.signal }
         );
-
-        if (response.status === 404) {
-          if (!controller.signal.aborted) {
-            setTicket(null);
-            setTicketMissing(true);
-            setError("");
-            shouldRefresh = false;
-            events?.close();
-          }
-          return;
-        }
 
         if (!response.ok) {
           throw new Error("Could not retrieve ticket information.");
@@ -157,18 +79,11 @@ function CustomerQueueStatus() {
         if (!controller.signal.aborted) {
           setTicket(retrievedTicket);
           setError("");
-
-          shouldRefresh =
-            retrievedTicket.status !== "completed" &&
-            retrievedTicket.status !== "no_show" &&
-            retrievedTicket.status !== "canceled";
-
-          if (!shouldRefresh) {
-            events?.close();
-          }
+          shouldRefresh = retrievedTicket.status !== "completed";
         }
       } catch {
         if (!controller.signal.aborted) {
+          // Keep the last successful data while retrying.
           setError(
             "Could not update your ticket. Displayed information may be outdated. Retrying automatically."
           );
@@ -177,6 +92,7 @@ function CustomerQueueStatus() {
         if (!controller.signal.aborted) {
           setIsLoading(false);
 
+          // Completed tickets no longer need Queue updates.
           if (shouldRefresh) {
             timer = setTimeout(getTicket, 5000);
           }
@@ -188,8 +104,10 @@ function CustomerQueueStatus() {
 
     return () => {
       controller.abort();
-      clearTimeout(timer);
-      events?.close();
+
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
     };
   }, [apiBaseUrl, queueCode, ticketNumber]);
 
@@ -203,44 +121,27 @@ function CustomerQueueStatus() {
       title: "It's Your Turn",
       description: "Please proceed to the service area.",
     },
-    attending: {
-      title: "Service in Progress",
-      description: "You are currently receiving service.",
-    },
     completed: {
       title: "Completed",
       description: "Your service has been completed.",
     },
     skipped: {
-      title: "Ticket Skipped",
-      description: "Your turn was temporarily postponed. Return to the Queue when you are ready to receive service.",
+      title: "Skipped",
+      description: "Your ticket was skipped. Please check with Staff.",
     },
     no_show: {
-      title: "Ticket Canceled",
-      description: "Your ticket was canceled because you did not arrive for your turn.",
-    },
-    canceled: {
-      title: "Ticket Canceled",
-      description: "Your ticket was canceled because the Queue was disabled.",
+      title: "No Show",
+      description: "Staff marked you as absent. Please check with Staff.",
     },
   };
 
-  const currentStatus = ticketMissing
-    ? {
-        title: "Ticket no longer available",
-        description: "This ticket could not be found in the queue.",
-      }
-    : statuses[ticket?.status ?? location.state?.status] || {
-        title: "Status Unavailable",
-        description: "Look up your ticket again to retrieve its current status.",
-      };
+  const currentStatus = statuses[ticket?.status ?? location.state?.status] || {
+    title: "Status Unavailable",
+    description: "Look up your ticket again to retrieve its current status.",
+  };
 
   // Show the completion view only after confirmation from the backend.
   const isCompleted = ticket?.status === "completed";
-  const isCanceled =
-    ticket?.status === "no_show" ||
-    ticket?.status === "canceled";
-  const isSkipped = ticket?.status === "skipped";
   const unavailable = isLoading ? "Loading..." : "Unavailable";
 
 
@@ -268,67 +169,10 @@ function CustomerQueueStatus() {
         : ticket.status === "waiting"
           ? ticket.people_ahead ?? "Unavailable"
           : "Not applicable",
-    estimatedWait: !ticket
-      ? unavailable
-      : ticket.status === "called"
-        ? "Your turn"
-        : ticket.status === "attending"
-          ? "In service"
-          : ticket.status === "waiting"
-            ? formatEstimatedWait(ticket.estimated_wait_seconds)
-            : "Not applicable",
+    estimatedWait: ticket?.status === "called"
+      ? "Your turn"
+      : "Not available yet",
   };
-
-  // Allows a skipped Customer to return to the Queue.
-  async function returnToQueue() {
-    if (!isSkipped || returningToQueue || !ticket) {
-      return;
-    }
-
-    const token = returnToken.trim();
-
-    if (token.length !== 43) {
-      setReturnError("Please enter the valid return token received through SMS.");
-      return;
-    }
-
-    setReturningToQueue(true);
-    setReturnError("");
-
-    try {
-      const response = await fetch(
-        `${apiBaseUrl}/database/customer/return_to_queue/${ticket.queue_code}/${ticket.ticket_number}`,
-        {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            return_token: token,
-          }),
-        }
-      );
-
-      if (!response.ok) {
-        const result = await response.json();
-
-        setReturnError(
-          typeof result.detail === "string"
-            ? result.detail
-            : "Could not return to the Queue."
-        );
-        return;
-      }
-
-      setReturnToken("");
-
-    } catch {
-      setReturnError("Unable to communicate with the server.");
-
-    } finally {
-      setReturningToQueue(false);
-    }
-  }
 
 
   return (
@@ -380,7 +224,7 @@ function CustomerQueueStatus() {
             </div>
           </div>
 
-          {!isCompleted && !ticketMissing && !isCanceled && (
+          {!isCompleted && (
             <div className="customer-queue-status-grid">
               <div className="customer-queue-status-item">
                 <span className="customer-queue-status-label">
@@ -446,7 +290,7 @@ function CustomerQueueStatus() {
             </div>
           </div>
 
-          {(isCompleted || ticketMissing || isCanceled) && (
+          {isCompleted && (
             <div className="customer-queue-completed-actions">
               <Link
                 className="customer-queue-join-another"
@@ -464,52 +308,13 @@ function CustomerQueueStatus() {
             </div>
           )}
 
-          {isSkipped && (
-            <div className="customer-queue-return">
-              <h3>Return to Queue</h3>
-
-              <p>
-                Enter the return token sent to your phone when
-                you are ready to receive service.
-              </p>
-
-              <input
-                type="text"
-                placeholder="Enter return token"
-                aria-label="Return token"
-                value={returnToken}
-                onChange={(event) => setReturnToken(event.target.value)}
-                disabled={returningToQueue}
-                autoComplete="off"
-                spellCheck={false}
-              />
-
-              <button
-                type="button"
-                onClick={returnToQueue}
-                disabled={
-                  returningToQueue ||
-                  returnToken.trim().length !== 43
-                }
-              >
-                {returningToQueue
-                  ? "Returning..."
-                  : "Return to Queue"}
-              </button>
-
-              {returnError && (
-                <p role="alert">{returnError}</p>
-              )}
-            </div>
-          )}
-
           {error && (
             <p role="alert">
               {error}
             </p>
           )}
 
-          {!isCompleted && !ticketMissing && !isCanceled && (
+          {!isCompleted && (
             <div className="customer-queue-update-info">
               <Info size={18} strokeWidth={2} />
 

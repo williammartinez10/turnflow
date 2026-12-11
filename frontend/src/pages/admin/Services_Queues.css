@@ -272,20 +272,6 @@
     background: #fff1f1;
 }
 
-/* Centers the Queue code and its corresponding QR code. */
-
-.queues-row .queue-code-display {
-    display: grid;
-    justify-items: center;
-    gap: 8px;
-    text-align: center;
-}
-
-.queues-row .queue-code-display > .queue-code-text {
-    color: var(--color-carbon);
-    font-weight: 500;
-}
-
 
 /* ============= Animation ============= */
 
@@ -364,5 +350,4 @@
     .queues-form-actions button {
         flex: 1;
     }
-
 }

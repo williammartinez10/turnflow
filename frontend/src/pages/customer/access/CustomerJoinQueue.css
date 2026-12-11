@@ -182,6 +182,51 @@
 }
 
 
+/* ============= QR Code Scanner ============= */
+
+.qr-scanner-dialog {
+  box-sizing: border-box;
+  width: min(420px, calc(100% - 2rem));
+  margin: auto;
+  padding: 1.25rem;
+  border: 1px solid #ccc;
+  border-radius: 12px;
+  background: #fff;
+  color: #292929;
+}
+
+.qr-scanner-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+.qr-scanner-dialog p {
+  margin: 0 0 1rem;
+  font-weight: 600;
+}
+
+.qr-scanner-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #292929;
+}
+
+.qr-scanner-dialog button {
+  width: 100%;
+  margin-top: 1rem;
+  padding: 0.75rem;
+  border: 1px solid #666;
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+
 /* ============= Accessibility ============= */
 
 .find-queue-button:focus-visible,

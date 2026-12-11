@@ -29,7 +29,7 @@
 }
 
 
-/* ============= Organization information ============= */
+/* ============= Organization Information ============= */
 
 .staff-organization {
     margin-bottom: 32px;
@@ -116,6 +116,14 @@
     border: 1px solid #cfcfcf;
     border-radius: 8px;
     background: #ffffff;
+
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.staff-assigned-row:hover {
+    background: #f3f3f3;
 }
 
 .staff-assigned-row span:first-child {
@@ -135,7 +143,7 @@
 }
 
 
-/* ============= Note ============= */
+/* ============= Dashboard Note ============= */
 
 .staff-dashboard-note {
     margin: 20px 0 0;
@@ -161,7 +169,7 @@
 }
 
 
-/* ============= Mobile ============= */
+/* ============= Mobile Responsive Layout ============= */
 
 @media (max-width: 600px) {
     .staff-dashboard-main {

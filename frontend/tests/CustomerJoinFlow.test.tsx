@@ -58,6 +58,7 @@ describe("Customer joining flow", () => {
               organization_name: "William's Org",
               position: 1,
               people_ahead: 0,
+              estimated_wait_seconds: null,
               now_serving: [],
             }),
           };
@@ -123,7 +124,7 @@ describe("Customer joining flow", () => {
     expect(screen.getByText("Medicine")).toBeInTheDocument();
     expect(screen.getByText("William's Org")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Waiting" })).toBeInTheDocument();
-    expect(screen.getByText("Not available yet")).toBeInTheDocument();
+    expect(screen.getByText("Estimate unavailable")).toBeInTheDocument();
   });
 
 

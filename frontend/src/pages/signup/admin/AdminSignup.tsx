@@ -53,6 +53,7 @@ function AdminSignup() {
     try {
       const response = await fetch(`${apiBaseUrl}/database/admin/add_admin`, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
         },
@@ -108,7 +109,6 @@ function AdminSignup() {
     }
   };
 
-  
   return (
     <div className="admin-signup-page">
       <Header />
@@ -203,6 +203,10 @@ function AdminSignup() {
                 {success} <Link to="/login">Log In</Link>
               </p>
             )}
+
+            <p className="screen-reader-only" role="status" aria-atomic="true">
+              {isLoading ? "Creating your admin account. Please wait." : ""}
+            </p>
 
             <button
               className="admin-signup-form-button"

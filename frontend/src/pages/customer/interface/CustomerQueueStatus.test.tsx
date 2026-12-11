@@ -24,6 +24,7 @@ describe("CustomerQueueStatus", () => {
           organization_name: "William's Org",
           position: 3,
           people_ahead: 2,
+          estimated_wait_seconds: 210,
           now_serving: [5, 6],
         }),
       })
@@ -97,7 +98,7 @@ describe("CustomerQueueStatus", () => {
     expect(screen.getByText("3")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
     expect(screen.getByText("5, 6")).toBeInTheDocument();
-    expect(screen.getByText("Not available yet")).toBeInTheDocument();
+    expect(screen.getByText("About 4 minutes")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Waiting" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Join a Queue" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Find Another Ticket" })).not.toBeInTheDocument();
@@ -119,8 +120,8 @@ describe("CustomerQueueStatus", () => {
   it.each([
     ["called", "It's Your Turn"],
     ["completed", "Service completed"],
-    ["skipped", "Skipped"],
-    ["no_show", "No Show"],
+    ["skipped", "Ticket Skipped"],
+    ["no_show", "Ticket Canceled"],
     ["unknown", "Status Unavailable"],
   ])("displays the %s ticket status", async (status, title) => {
     vi.stubGlobal(
@@ -187,8 +188,13 @@ describe("CustomerQueueStatus", () => {
       expect(screen.getByText("0")).toBeInTheDocument();
       expect(screen.getByText("Your turn")).toBeInTheDocument();
       expect(screen.getByText("Not serving yet")).toBeInTheDocument();
+    } else if (status === "no_show") {
+      expect(screen.queryByText("Your Position")).not.toBeInTheDocument();
+      expect(screen.queryByText("Estimated Wait")).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Find Another Ticket" }))
+        .toHaveAttribute("href", "/find-ticket");
     } else {
-      expect(screen.getAllByText("Not applicable")).toHaveLength(2);
+      expect(screen.getAllByText("Not applicable")).toHaveLength(3);
       expect(screen.getByText("Not serving yet")).toBeInTheDocument();
     }
   });

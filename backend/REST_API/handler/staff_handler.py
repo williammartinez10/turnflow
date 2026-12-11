@@ -10,14 +10,7 @@ password_hash = PasswordHash.recommended()
 
 
 class staffHandler:
-  def add_staff2(self, new_staff: Staff, account: dict | None):
-
-    if account is None:
-      raise HTTPException(status_code=401, detail="Not logged in.")
-
-    if account.get("role") != "admin":
-      raise HTTPException(status_code=403, detail="Admin access required.")
-
+  def add_staff2(self, new_staff: Staff):
     """
     Validate signup data and create a staff account with a password hash.
     
@@ -75,6 +68,24 @@ class staffHandler:
         detail="Email is already registered."
       )
 
+    if not new_staff.invitation_code:
+      raise HTTPException(
+        status_code=400,
+        detail="Invitation code is required."
+      )
+
+    organization = adminDAO().get_admin_by_invitation_code3(
+      new_staff.invitation_code.strip().upper()
+    )
+
+    if organization is None:
+      raise HTTPException(
+        status_code=404,
+        detail="Invalid invitation code."
+      )
+
+    new_staff.admin_id = organization["admin_id"]
+
     # Hash the password before storing it in the database.
     hashed_password = password_hash.hash(new_staff.password)
     return dao.add_staff3(new_staff, hashed_password)
@@ -110,24 +121,209 @@ class staffHandler:
     if staff.staff_id is None:
       raise HTTPException(status_code=400, detail="staff_id is required")
 
-    result = staffDAO().delete_staff3(staff)
+    result = staffDAO().delete_staff3(
+      staff,
+      account["admin_id"]
+    )
     return {
       "message": "Staff " + result["email"] + " successfully deleted",
       "staff": result
     }
 
-  def update_staff2(self, updated_staff: Staff_and_old, account: dict | None):
-    # Require an Admin session.
+  def set_active2(self, active: bool, account: dict | None):
+    if account is None:
+      raise HTTPException(
+        status_code=401,
+        detail="Not logged in."
+      )
+
+    if account.get("role") != "staff":
+      raise HTTPException(
+        status_code=403,
+        detail="Staff access required."
+      )
+
+    result = staffDAO().set_active3(
+      account["staff_id"],
+      active
+    )
+
+    return result
+
+  def get_staff_list2(self, account: dict | None):
+    if account is None:
+      raise HTTPException(
+        status_code=401,
+        detail="Not logged in."
+      )
+
+    if account.get("role") != "admin":
+      raise HTTPException(
+        status_code=403,
+        detail="Admin access required."
+      )
+
+    return staffDAO().get_staff_list3(
+      account["admin_id"]
+    )
+
+  def count_active_staff2(self, account: dict | None):
+    if account is None:
+      raise HTTPException(
+        status_code=401,
+        detail="Not logged in."
+      )
+
+    if account.get("role") != "admin":
+      raise HTTPException(
+        status_code=403,
+        detail="Admin access required."
+      )
+
+    return staffDAO().count_active_staff3(
+      account["admin_id"]
+    )
+
+  def assign_queue2(
+          self,
+          staff_id: int,
+          queue_id: int,
+          account: dict | None
+  ):
+    if account is None:
+      raise HTTPException(
+        status_code=401,
+        detail="Not logged in."
+      )
+
+    if account.get("role") != "admin":
+      raise HTTPException(
+        status_code=403,
+        detail="Admin access required."
+      )
+
+    return staffDAO().assign_queue3(
+      staff_id,
+      queue_id,
+      account["admin_id"]
+    )
+
+  def unassign_queue2(
+          self,
+          staff_id: int,
+          queue_id: int,
+          account: dict | None
+  ):
+    if account is None:
+      raise HTTPException(
+        status_code=401,
+        detail="Not logged in."
+      )
+
+    if account.get("role") != "admin":
+      raise HTTPException(
+        status_code=403,
+        detail="Admin access required."
+      )
+
+    return staffDAO().unassign_queue3(
+      staff_id,
+      queue_id,
+      account["admin_id"]
+    )
+
+  def get_assigned_queues2(
+          self,
+          staff_id: int,
+          account: dict | None
+  ):
+    if account is None:
+      raise HTTPException(
+        status_code=401,
+        detail="Not logged in."
+      )
+
+    if account.get("role") != "admin":
+      raise HTTPException(
+        status_code=403,
+        detail="Admin access required."
+      )
+
+    return staffDAO().get_assigned_queues3(
+      staff_id,
+      account["admin_id"]
+    )
+
+  def get_my_assigned_queues2(self, account: dict | None):
+    if account is None:
+      raise HTTPException(
+        status_code=401,
+        detail="Not logged in."
+      )
+
+    if account.get("role") != "staff":
+      raise HTTPException(
+        status_code=403,
+        detail="Staff access required."
+      )
+
+    return staffDAO().get_assigned_queues3(
+      account["staff_id"],
+      account["admin_id"]
+    )
+
+  def update_staff2(self, updated: Staff_and_old, account: dict | None):
     if account is None:
       raise HTTPException(status_code=401, detail="Not logged in.")
+    role = account.get("role")
+    if role not in ("admin", "staff"):
+      raise HTTPException(status_code=403, detail="Admin or staff access required.")
 
-    if account.get("role") != "admin" or account.get("role") != "staff":
-      raise HTTPException(status_code=403, detail="Admin or Staff access required.")
+    updated.full_name = updated.full_name.strip()
+    updated.email = updated.email.strip().lower()
+    updated.email_old = updated.email_old.strip().lower()
 
-    if not updated_staff.email_old:
-      raise HTTPException(status_code=400, detail="old email is required")
+    if len(updated.full_name.split()) < 2:
+      raise HTTPException(status_code=400, detail="Enter your first and last name.")
+    if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", updated.email) is None:
+      raise HTTPException(status_code=400, detail="Enter a valid email address.")
+    if not updated.email_old or not updated.password_old:
+      raise HTTPException(status_code=400, detail="Current email and password are required.")
 
-    if not updated_staff.password_old:
-      raise HTTPException(status_code=400, detail="old password is required")
+    password = updated.password
+    categories = [unicodedata.category(character) for character in password]
+    if (
+      len(password) < 8
+      or "Lu" not in categories
+      or "Nd" not in categories
+      or not any(category.startswith(("P", "S")) for category in categories)
+    ):
+      raise HTTPException(
+        status_code=400,
+        detail="Password must contain at least 8 characters, an uppercase letter, a number, and a symbol."
+      )
 
-    return adminDAO().update_queue3(updated_staff)
+    dao = staffDAO()
+    current = dao.get_staff3(updated.email_old)
+    if current is None:
+      raise HTTPException(status_code=401, detail="Invalid current email or password.")
+    if current["admin_id"] != account.get("admin_id") or (
+      role == "staff" and current["staff_id"] != account.get("staff_id")
+    ):
+      raise HTTPException(status_code=403, detail="Staff account is outside your access.")
+    if not password_hash.verify(updated.password_old, current["password"]):
+      raise HTTPException(status_code=401, detail="Invalid current email or password.")
+
+    if updated.email != updated.email_old and (
+      dao.get_staff3(updated.email) is not None
+      or adminDAO().get_admin3(updated.email) is not None
+    ):
+      raise HTTPException(status_code=409, detail="Email is already registered.")
+
+    return dao.update_staff3(
+      updated,
+      current["staff_id"],
+      current["admin_id"],
+      current["password"],
+      password_hash.hash(password),
+    )

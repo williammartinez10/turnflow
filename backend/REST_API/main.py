@@ -1,10 +1,20 @@
 # Imports the tools needed to create the API (Application Programming Interface), handle requests,
 # manage login sessions, and allow communication with the frontend.
+import asyncio
+import logging
 import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from psycopg2.extras import DictCursor
+
+from backend.REST_API.dbpool import database_cursor
 from starlette.middleware.sessions import SessionMiddleware
 
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, StreamingResponse
+from backend.REST_API.ticket_status import subscribe, unsubscribe
 
 # Imports the handlers and data models used by the API routes.
 
@@ -47,7 +57,130 @@ from backend.REST_API.sms import send_sms
 # When the frontend sends an HTTP request to an API route,
 # FastAPI matches the request to the route, runs the associated function,
 # and sends the function's result back to the frontend as the response.
-app = FastAPI()
+
+logger = logging.getLogger(__name__)
+
+# When SMS is enabled, the backend checks the existing wait estimates even when the customer
+# page is closed. It attempts one approaching-turn text per waiting ticket at five minutes or less. 
+# 
+# The call endpoint still sends the separate text that tells the customer it is their turn.
+APPROACHING_TURN_SECONDS = 420
+
+
+def approaching_sms_candidates() -> list[tuple[int, str, int]]:
+    with database_cursor() as (_, cursor):
+        cursor.execute(
+            """
+            WITH waiting AS (
+                SELECT customer_id, queue_id, ticket_id, approaching_sms_claimed_at,
+                       RANK() OVER (PARTITION BY queue_id ORDER BY ticket_id) - 1 AS people_ahead
+                FROM customer
+                WHERE status = 'waiting'
+            )
+            SELECT waiting.customer_id, queue.queue_code, waiting.ticket_id
+            FROM waiting
+            JOIN queue USING (queue_id)
+            WHERE queue.active
+              AND waiting.approaching_sms_claimed_at IS NULL
+              AND (
+                  waiting.people_ahead = 0
+                  OR waiting.people_ahead * (
+                      SELECT AVG(duration)
+                      FROM unnest(queue.service_duration_history) AS history(duration)
+                  ) <= %s + 0.5
+              )
+            ORDER BY waiting.people_ahead, waiting.customer_id
+            """,
+            (APPROACHING_TURN_SECONDS,),
+        )
+        return cursor.fetchall()
+
+
+def maybe_send_approaching_sms(
+    customer_id: int, queue_code: str, ticket_id: int
+) -> bool:
+    try:
+        ticket = customerHandler().get_ticket2(queue_code, ticket_id)
+    except HTTPException as error:
+        if error.status_code == 404:
+            return False
+        raise
+
+    estimate = ticket["estimated_wait_seconds"]
+    if ticket["status"] != "waiting" or estimate is None or estimate > APPROACHING_TURN_SECONDS:
+        return False
+
+    with database_cursor(cursor_factory=DictCursor) as (connection, cursor):
+        # Claim before submitting so two workers cannot send the same alert.
+        cursor.execute(
+            """
+            UPDATE customer
+            SET approaching_sms_claimed_at = NOW()
+            FROM queue
+            WHERE customer.customer_id = %s
+              AND customer.queue_id = queue.queue_id
+              AND queue.active
+              AND customer.status = 'waiting'
+              AND customer.phone_number IS NOT NULL
+              AND customer.approaching_sms_claimed_at IS NULL
+            RETURNING customer.phone_number
+            """,
+            (customer_id,),
+        )
+        recipient = cursor.fetchone()
+        connection.commit()
+
+    if recipient is None:
+        return False
+
+    sid = send_sms(
+        recipient["phone_number"],
+        "TurnFlow: Your turn is coming up! Please start heading back to the "
+        "service area. We'll text you again when it's your turn.",
+    )
+    if sid is None:
+        logger.warning("Approaching-turn SMS submission could not be confirmed.")
+    return True
+
+
+def send_approaching_turn_alerts(stop: asyncio.Event) -> None:
+    for candidate in approaching_sms_candidates():
+        if stop.is_set():
+            return
+        maybe_send_approaching_sms(*candidate)
+
+
+async def monitor_approaching_sms(stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(send_approaching_turn_alerts, stop)
+        except Exception as error:
+            logger.error("Approaching-turn SMS check failed (%s).", type(error).__name__)
+
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=5)
+        except TimeoutError:
+            pass
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if getattr(app.state, "disable_approaching_sms", False) or (
+        os.getenv("SMS_ENABLED", "false").strip().lower() != "true"
+    ):
+        yield
+        return
+
+    stop = asyncio.Event()
+    worker = asyncio.create_task(monitor_approaching_sms(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await worker
+
+
+app = FastAPI(lifespan=lifespan)
 
 # Create backend/.env containing SESSION_SECRET_KEY=<random key>.
 # Generate a key: python3 -c "import secrets; print(secrets.token_hex(32))"
@@ -65,8 +198,8 @@ app.add_middleware(
     SessionMiddleware,
     secret_key=os.environ["SESSION_SECRET_KEY"],
     max_age=1800,
-    same_site="lax",
-    https_only=False,  # Local HTTP development.
+    same_site="none" if os.environ.get("SESSION_HTTPS_ONLY", "false").lower() == "true" else "lax",
+    https_only=os.environ.get("SESSION_HTTPS_ONLY", "false").lower() == "true",
 )
 
 # Permit local frontend origins to make cookie-based authentication requests.
@@ -79,6 +212,11 @@ origins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 ]
+origins.extend(
+    origin.strip().rstrip("/")
+    for origin in os.environ.get("FRONTEND_ORIGINS", "").split(",")
+    if origin.strip()
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -219,6 +357,152 @@ async def add_customer1(
 async def get_ticket1(queue_code: str, ticket_number: int):
     return customerHandler().get_ticket2(queue_code, ticket_number)
 
+@app.get("/database/customer/get_queue_estimate")
+def get_queue_estimate1(queue_code: str):
+    return customerHandler().get_queue_estimate2(queue_code)
+
+
+@app.get("/database/customer/get_current_customer/{queue_code}")
+async def get_current_customer1(queue_code: str, request: Request):
+    return customerHandler().get_current_customer2(
+        queue_code,
+        request.session.get("account")
+    )
+
+
+@app.get("/database/customer/ticket_events")
+async def ticket_events(queue_code: str, ticket_number: int):
+
+    async def event_stream():
+        event = subscribe(queue_code, ticket_number)
+
+        try:
+            # Establish the connection with the Customer page.
+            yield ": connected\n\n"
+
+            while True:
+                try:
+                    status = await asyncio.wait_for(event.get(), timeout=15)
+
+                    # Notify the Customer of their final ticket status.
+                    yield f'event: {status}\ndata: {{"status":"{status}"}}\n\n'
+                    break
+
+                except asyncio.TimeoutError:
+                    # Keep the connection alive while waiting.
+                    yield ": heartbeat\n\n"
+
+        finally:
+            # Remove the listener when the connection closes.
+            unsubscribe(queue_code, ticket_number, event)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"}
+    )
+
+
+@app.get("/database/customer/get_average_wait")
+def get_average_wait1(request: Request):
+    return customerHandler().get_average_wait2(
+        request.session.get("account")
+    )
+
+
+@app.get("/database/staff/count_active")
+def count_active_staff1(request: Request):
+    return staffHandler().count_active_staff2(
+        request.session.get("account")
+    )
+
+
+@app.put("/database/customer/start_service/{queue_code}/{ticket_id}")
+async def start_service1(
+    queue_code: str,
+    ticket_id: int,
+    request: Request
+):
+    return customerHandler().start_service2(
+        queue_code,
+        ticket_id,
+        request.session.get("account")
+    )
+
+
+@app.put("/database/customer/complete_customer/{queue_code}/{ticket_id}")
+async def complete_customer1(
+    queue_code: str,
+    ticket_id: int,
+    request: Request
+):
+    return customerHandler().complete_customer2(
+        queue_code,
+        ticket_id,
+        request.session.get("account")
+    )
+
+
+@app.put("/database/customer/no_show/{queue_code}/{ticket_id}")
+async def no_show_customer1(
+    queue_code: str,
+    ticket_id: int,
+    request: Request
+):
+    return customerHandler().no_show_customer2(
+        queue_code,
+        ticket_id,
+        request.session.get("account")
+    )
+
+
+@app.put("/database/customer/skip_customer/{queue_code}/{ticket_id}")
+async def skip_customer1(
+    queue_code: str,
+    ticket_id: int,
+    request: Request,
+    background_tasks: BackgroundTasks
+):
+    customer, return_token = customerHandler().skip_customer2(
+        queue_code,
+        ticket_id,
+        request.session.get("account")
+    )
+
+    background_tasks.add_task(
+        send_sms,
+        customer.phone_number,
+        "TurnFlow: Your ticket has been temporarily skipped.\n\n"
+        f"Ticket: #{customer.ticket_id}\n"
+        f"Queue code: {customer.queue_code}\n\n"
+        "When you are ready, return to your queue through "
+        "the TurnFlow website using this return token:\n\n"
+        f"{return_token}\n\n"
+        "Do not share this token."
+    )
+
+    return customer
+
+
+@app.put("/database/customer/return_to_queue/{queue_code}/{ticket_id}")
+async def return_customer1(
+    queue_code: str,
+    ticket_id: int,
+    return_token: str = Body(..., embed=True)
+):
+    customer = customerHandler().return_customer2(
+        queue_code,
+        ticket_id,
+        return_token
+    )
+
+    return {
+        "ticket_number": customer.ticket_id,
+        "queue_code": customer.queue_code,
+        "status": customer.status
+    }
+
+
 # Gets the customers currently associated with a specific queue.
 @app.get("/database/customer/get_queue_{queue_code}")
 async def list_customers1(queue_code: str, request: Request, status_code=201):
@@ -230,18 +514,23 @@ async def count_waiting_customers1(admin_id: int):
     return customerHandler().count_waiting_customers2(admin_id)
 
 # Calls the next waiting Customer and schedules a turn-notification SMS.
-@app.delete("/database/customer/pop_customer_from_{queue_code}")
-async def pop_customer(
+@app.put("/database/customer/call_customer/{queue_code}")
+async def call_customer(
     queue_code: str,
     request: Request,
     background_tasks: BackgroundTasks,
     status_code=201,
 ):
-    customer = customerHandler().pop_customer2(
+    customer = customerHandler().call_customer2(
         queue_code,
         request.session.get("account")
     )
 
+    _schedule_turn_sms(customer, background_tasks)
+    return customer
+
+
+def _schedule_turn_sms(customer: Customer, background_tasks: BackgroundTasks):
     # Retrieve organization and service info after the Customer is called.
     # A lookup failure must not undo the successful Queue operation.
     try:
@@ -267,8 +556,6 @@ async def pop_customer(
         "Please proceed to the service counter."
     )
 
-    return customer
-
 
 @app.get("/database/customer/get_time_remaning")
 async def get_time_remaning1(
@@ -277,11 +564,45 @@ async def get_time_remaning1(
 ):
     return customerHandler().get_time_remaning2(phone_number, queue_code)
 
-@app.put("/database/customer/call_customer/{queue_code}")
-async def call_customer1(queue_code: str, request: Request):
-    return customerHandler().call_customer2(
+# Finishes service and removes the called ticket.
+@app.delete("/database/customer/pop_customer_from_{queue_code}")
+async def pop_customer(
+    queue_code: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    ticket_id: int | None = None,
+):
+    account = request.session.get("account")
+
+    # The staff console omits ticket_id when calling the next customer.
+    if ticket_id is None:
+        customer = customerHandler().call_next_customer2(queue_code, account)
+        _schedule_turn_sms(customer, background_tasks)
+        return customer
+
+    # Existing clients send ticket_id to finish the old-style called ticket.
+
+    if account is None:
+        raise HTTPException(status_code=401, detail="Not logged in.")
+
+    if account.get("role") == "admin":
+        queues = queueHandler().get_queue_list2(account)
+
+        if not any(queue.queue_code == queue_code for queue in queues):
+            raise HTTPException(status_code=403, detail="Queue access denied.")
+
+    elif account.get("role") == "staff":
+        queues = staffHandler().get_my_assigned_queues2(account)
+
+        if not any(queue["queue_code"] == queue_code for queue in queues):
+            raise HTTPException(status_code=403, detail="Queue access denied.")
+
+    else:
+        raise HTTPException(status_code=403, detail="Staff or Admin access required.")
+
+    return customerHandler().pop_customer2(
         queue_code,
-        request.session.get("account")
+        ticket_id
     )
 
 # ===== Admin API Routes =====
@@ -289,17 +610,24 @@ async def call_customer1(queue_code: str, request: Request):
 # verifying, or deleting an admin account.
 
 @app.post("/database/admin/add_admin", status_code=201)
-def add_admin1(new_admin: Admin, request: Request, status_code=201):
+def add_admin1(new_admin: Admin):
     """ Register an admin using signup validation and password hashing in handler. """
-    return adminHandler().add_admin2(new_admin, request.session.get("account"))
+    return adminHandler().add_admin2(new_admin)
 
 # Credential verification uses POST; get-prefixed routes retrieve data.
 @app.post("/database/admin/verify_admin", status_code=201)
 def verify_admin1(
+    request: Request,
     email: str = Body(...),
     password: str = Body(...), status_code=201
 ):
     """ Verify admin credentials and return safe account details without creating a session. """
+    session_account = request.session.get("account")
+    if session_account is None:
+        raise HTTPException(status_code=401, detail="Not logged in.")
+    if session_account.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required.")
+
     account = adminHandler().get_admin2(email, password)
 
     if account is None:
@@ -314,11 +642,12 @@ def delete_admin1(new_admin: Admin, request: Request, status_code=201):
     return adminHandler().delete_admin2(new_admin, request.session.get("account"))
 
 @app.put("/database/admin/update_admin")
-async def update_admin1(updated_admin: Admin_and_old, request: Request):
-    return adminHandler().update_admin2(
-        updated_admin,
-        request.session.get("account")
-    )
+def update_admin1(updated_admin: Admin_and_old, request: Request):
+    account = request.session.get("account")
+    result = adminHandler().update_admin2(updated_admin, account)
+    request.session["account"] = {**account, **result}
+    return result
+
 
 @app.put("/database/admin/generate_invitation_code")
 def generate_invitation_code1(request: Request):
@@ -462,11 +791,13 @@ def verify_staff1(
     return account
 
 @app.put("/database/staff/update_staff")
-async def update_staff1(updated_staff: Staff_and_old, request: Request):
-    return adminHandler().update_staff2(
-        updated_staff,
-        request.session.get("account")
-    )
+def update_staff1(updated_staff: Staff_and_old, request: Request):
+    account = request.session.get("account")
+    result = staffHandler().update_staff2(updated_staff, account)
+    if account.get("role") == "staff":
+        request.session["account"] = {**account, **result}
+    return result
+
 
 @app.delete("/database/staff/delete_staff")
 def delete_staff1(new_Staff: Staff, request: Request, status_code=201):
@@ -649,3 +980,18 @@ def logout1(request: Request):
     #the REST API webservice is located at:
       #https://turnflow-rest-api-varo.onrender.com
       #and the Database at PG_DB_CONFIG in dbconfig.py
+
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+if (FRONTEND_DIST / "index.html").is_file():
+    @app.get("/{frontend_path:path}", include_in_schema=False)
+    def serve_frontend(frontend_path: str):
+        if frontend_path.split("/", 1)[0] in {"auth", "database"}:
+            raise HTTPException(status_code=404, detail="Not Found")
+
+        requested_file = (FRONTEND_DIST / frontend_path).resolve()
+
+        if requested_file.is_relative_to(FRONTEND_DIST) and requested_file.is_file():
+            return FileResponse(requested_file)
+
+        return FileResponse(FRONTEND_DIST / "index.html")

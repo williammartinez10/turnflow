@@ -133,7 +133,7 @@ describe("AdminSignup", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Email is already registered.");
 
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
 

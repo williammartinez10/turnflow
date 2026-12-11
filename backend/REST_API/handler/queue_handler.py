@@ -24,9 +24,8 @@ class queueHandler:
     if account.get("role") != "admin":
       raise HTTPException(status_code=403, detail="Admin access required.")
 
-    # Derive ownership and organization from the signed-in Admin.
+    # Use the signed-in Admin instead of an ID supplied in the request.
     new_queue.admin_id = account["admin_id"]
-    new_queue.organization_name = account.get("organization_name")
 
     # Validate required fields explicitly
     # if not new_queue.queue_code:
@@ -41,8 +40,6 @@ class queueHandler:
 
 #missing organization_name and time_list definitions in front end
 
-    # New queues have no recorded service times yet.
-    new_queue.time_list = []
 
     # Generate a unique queue code.
     queue_code = self.generate_queue_code()

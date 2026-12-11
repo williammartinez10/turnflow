@@ -77,14 +77,10 @@ function useIdleLogout(onLogout: () => void) {
 }
 
 /**
- * Checks the required role before displaying protected pages.
+ * Checks Admin access before displaying protected pages.
  * Rechecks the session every minute and when the window regains focus.
  */
-function RequireAdmin({
-  requiredRole = "admin",
-}: {
-  requiredRole?: "admin" | "staff";
-}) {
+function RequireAdmin() {
   const [status, setStatus] = useState<
     "checking" | "allowed" | "denied" | "error"
   >("checking");
@@ -137,7 +133,7 @@ function RequireAdmin({
         const account = await response.json();
 
         if (!controller.signal.aborted && !idleExpired.current) {
-          setStatus(account.role === requiredRole ? "allowed" : "denied");
+          setStatus(account.role === "admin" ? "allowed" : "denied");
         }
       } catch {
         if (!controller.signal.aborted && !idleExpired.current) {
@@ -158,7 +154,7 @@ function RequireAdmin({
       window.clearInterval(interval);
       window.removeEventListener("focus", checkSession);
     };
-  }, [denied, requiredRole]);
+  }, [denied]);
 
   if (status === "checking") {
     return <p role="status">Checking your session...</p>;

@@ -1,19 +1,11 @@
 import psycopg2
 
-#DB_CONFIG = {
-#    "dbname": "TurnFlow_Database",
-#    "user": "dbuser",
-#    "password": "Medical@ffice20",
-#    "host": "localhost",
-#    "port": 8982,
-#}  # client config
-
 DB_CONFIG = {
-    "dbname": "turnflow_database",
-    "user": "turnflow_database_user",
-    "password": "A07ZR9U3djPACmmKT34d4YLrfsJYETSf",
-    "host": "dpg-dc30o08u01pc73d96ks0-a.virginia-postgres.render.com",
-    "port": 5432,
+    "dbname": "TurnFlow_Database",
+    "user": "dbuser",
+    "password": "Medical@ffice20",
+    "host": "localhost",
+    "port": 8982,
 }  # server config
 
 conn = psycopg2.connect(**DB_CONFIG)
@@ -21,7 +13,6 @@ cur = conn.cursor()
 query = """
 DROP TABLE IF EXISTS customer CASCADE;
 DROP TABLE IF EXISTS next_customer CASCADE;
-DROP TABLE IF EXISTS staff_queue_assignment CASCADE;
 DROP TABLE IF EXISTS queue CASCADE;
 DROP TABLE IF EXISTS staff_privilege CASCADE;
 DROP TABLE IF EXISTS staff CASCADE;
@@ -33,8 +24,7 @@ admin_id serial PRIMARY KEY,
 full_name TEXT,
 email TEXT,
 password TEXT,
-organization_name TEXT,
-invitation_code TEXT UNIQUE
+organization_name TEXT
 );
 
 CREATE TABLE service(
@@ -100,21 +90,7 @@ CREATE TABLE staff(
 staff_id serial PRIMARY KEY,
 full_name TEXT,
 email TEXT,
-password TEXT,
-admin_id INTEGER NOT NULL REFERENCES admin(admin_id),
-active BOOLEAN NOT NULL DEFAULT FALSE
-);
-
-CREATE TABLE staff_queue_assignment(
-staff_id INTEGER NOT NULL
-REFERENCES staff(staff_id)
-ON DELETE CASCADE,
-
-queue_id INTEGER NOT NULL
-REFERENCES queue(queue_id)
-ON DELETE CASCADE,
-
-PRIMARY KEY (staff_id, queue_id)
+password TEXT
 );
 """
 cur.execute(query)
@@ -122,8 +98,6 @@ conn.commit()
 cur.close()
 conn.close()
 print("Tables Created")
-
-
 
 # unused
 # DROP TABLE IF EXISTS user_log CASCADE;

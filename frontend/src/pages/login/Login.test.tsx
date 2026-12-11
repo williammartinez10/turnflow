@@ -46,7 +46,7 @@ describe("Login", () => {
   });
 
 
-  it("submits credentials and opens the Staff dashboard", async () => {
+  it("submits credentials and shows successful login", async () => {
     const email = "staff.test@example.com";
     const password = "LocalTestPass123!";
 
@@ -58,14 +58,8 @@ describe("Login", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(
-      <MemoryRouter initialEntries={["/login"]}>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route
-            path="/staff/StaffDashboard"
-            element={<h1>Staff Dashboard</h1>}
-          />
-        </Routes>
+      <MemoryRouter>
+        <Login />
       </MemoryRouter>
     );
 
@@ -73,7 +67,7 @@ describe("Login", () => {
     fireEvent.change(screen.getByLabelText("Password"), {target: { value: password },});
     fireEvent.click(screen.getByRole("button", { name: "Log In" }));
 
-    expect(await screen.findByRole("heading", { name: "Staff Dashboard" })).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent("Logged in successfully.");
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringMatching(/\/auth\/login$/),
@@ -142,7 +136,7 @@ describe("Login", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid email or password.");
 
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
 

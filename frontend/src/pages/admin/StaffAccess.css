@@ -7,7 +7,7 @@
 }
 
 
-/* ============= Main ============= */
+/* ============= Main Layout ============= */
 
 .staff-access-main {
     display: flex;
@@ -115,7 +115,7 @@
 }
 
 
-/* ============= Mobile ============= */
+/* ============= Mobile Responsive Layout ============= */
 
 @media (max-width: 600px) {
     .staff-access-main {

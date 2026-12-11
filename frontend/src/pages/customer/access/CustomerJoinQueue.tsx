@@ -1,8 +1,8 @@
-
 import "./CustomerJoinQueue.css";
 import { ScanQrCode } from "lucide-react";
+import QrScanner from "qr-scanner";
 import { Link, useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
 import Header from "../../../components/Header/Header";
 
@@ -33,27 +33,35 @@ interface Queue {
 // ];
 
 /**
- * Lets a customer find a queue by code and review its service before joining.
- * Requests the queue list from the backend, with a sample-data fallback for demos.
- * Also provides access to ticket lookup and the future QR-scanning shortcut.
+ * Lets a customer find a queue by entering a code or scanning a QR code
+ * and review its service before joining. Also provides access to ticket lookup.
  */
 function CustomerJoinQueue() {
   const navigate = useNavigate();
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
   const [queueCode, setQueueCode] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  /**
-   * Finds the entered code in the retrieved queue list without case sensitivity.
-   * Passes the queue ID, code, and service to the next page, or shows a lookup error.
-   * Backend failures use the existing sample queue list for frontend demonstration.
-   *
-   * @param e - The queue-code form submission event.
-   */
-  const handleFindQueue = async (e: SyntheticEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const qrDialog = useRef<HTMLDialogElement>(null);
+  const qrVideo = useRef<HTMLVideoElement>(null);
+  const qrScanner = useRef<QrScanner | null>(null);
 
+  useEffect(() => {
+    return () => {
+      qrScanner.current?.destroy();
+      qrScanner.current = null;
+    };
+  }, []);
+
+  const handleFindQueue = (e: SyntheticEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    void findQueue(queueCode);
+  };
+
+  /** Looks up an active queue using a typed or scanned code. */
+  const findQueue = async (code: string) => {
     setError("");
     setIsLoading(true);
 
@@ -61,7 +69,7 @@ function CustomerJoinQueue() {
 
     try {
       const response = await fetch(
-        `http://127.0.0.1:8000/database/queue/get_active_withcode/${queueCode.trim()}`,
+        `${apiBaseUrl}/database/queue/get_active_withcode/${encodeURIComponent(code.trim())}`,
         {
           method: "GET",
         }
@@ -98,13 +106,44 @@ function CustomerJoinQueue() {
     setIsLoading(false);
   };
 
-  
-  /** Placeholder for the QR shortcut; currently logs a message without scanning. */
-  const handleQrCode = () => {
+  const closeQrScanner = () => {
+    qrScanner.current?.destroy();
+    qrScanner.current = null;
+    qrDialog.current?.close();
+  };
 
-    // TODO Later: (For future milestones)
-    // Open QR scanner and navigate to the corresponding queue.
-    console.log("Open QR scanner");
+  const handleQrCode = async () => {
+    const dialog = qrDialog.current;
+    const video = qrVideo.current;
+
+    if (!dialog || !video || dialog.open || isLoading) return;
+
+    setError("");
+    dialog.showModal();
+
+    const scanner = new QrScanner(
+      video,
+      ({ data }) => {
+        const code = data.trim();
+        if (qrScanner.current !== scanner || !code) return;
+
+        closeQrScanner();
+        setQueueCode(code);
+        void findQueue(code);
+      },
+      { preferredCamera: "environment" }
+    );
+
+    qrScanner.current = scanner;
+
+    try {
+      await scanner.start();
+    } catch {
+      if (qrScanner.current !== scanner) return;
+
+      closeQrScanner();
+      setError("Could not open the camera. Enter the queue code manually.");
+    }
   };
 
   return (
@@ -186,6 +225,27 @@ function CustomerJoinQueue() {
               Use QR Code
             </p>
           </div>
+
+          <dialog
+            ref={qrDialog}
+            className="qr-scanner-dialog"
+            aria-label="Scan a queue QR code"
+            onCancel={(event) => {
+              event.preventDefault();
+              closeQrScanner();
+            }}
+          >
+            <p>Point your camera at the QR code for your service.</p>
+            <video
+              ref={qrVideo}
+              className="qr-scanner-preview"
+              playsInline
+              muted
+            />
+            <button type="button" onClick={closeQrScanner}>
+              Cancel
+            </button>
+          </dialog>
 
           <section className="existing-ticket-section">
             <h2>Already have a ticket?</h2>

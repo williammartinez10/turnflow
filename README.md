@@ -139,7 +139,14 @@ The following setup instructions apply to both WebStorm and Visual Studio Code (
    python -c "import secrets; print(secrets.token_hex(32))"
    ```
 
-7. Configure Twilio credentials if SMS functionality will be used.
+7. To enable SMS notifications, add these settings to `backend/.env`:
+
+   ```dotenv
+   SMS_ENABLED=true
+   TWILIO_ACCOUNT_SID=<your-account-sid>
+   TWILIO_AUTH_TOKEN=<your-auth-token>
+   TWILIO_PHONE_NUMBER=<your-twilio-phone-number>
+   ```
 
 **Important:** Do not commit actual database credentials, session secrets, Twilio credentials, or private environment files to the repository.
 
@@ -168,8 +175,6 @@ The following setup instructions apply to both WebStorm and Visual Studio Code (
    | Database | TurnFlow_Database |
    | User | dbuser |
    | Password | Match the Docker database configuration |
-
-   If both local and remote configurations are present, make sure the appropriate configuration is enabled.
 
 5. Locate and run the backend's `Initialize_Tables.py` script using the configured Python virtual environment.
 
